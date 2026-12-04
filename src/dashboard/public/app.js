@@ -4,8 +4,9 @@ import { BOT_PAGE, GROUPS, SECTIONS } from '/sections.js';
 
 const root = document.getElementById('app');
 const BY_KEY = new Map(SECTIONS.map((s) => [s.key, s]));
+const READONLY_PAGES = new Set(['overview', 'insights', 'audit']);
 const DEFAULT_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png';
-const ANCHOR_ICONS = { branding: 'tag', status: 'activity', colors: 'palette', emojis: 'smile', pack: 'wand-sparkles', updates: 'download', health: 'terminal' };
+const ANCHOR_ICONS = { branding: 'tag', dashboard: 'layout-dashboard', status: 'activity', colors: 'palette', emojis: 'smile', pack: 'wand-sparkles', updates: 'download', health: 'terminal' };
 
 const state = {
   me: null,
@@ -61,7 +62,7 @@ function signIn() {
   root.replaceChildren(h('main', { class: 'signin' },
     h('div', { class: 'signin-panel' },
       h('h1', { class: 'pixel' }, 'Dashboard'),
-      h('p', { class: 'signin-text' }, 'Sign in with Discord to set up the bot in your servers. You can manage any server where you have the Manage Server permission.'),
+      h('p', { class: 'signin-text' }, 'Sign in with Discord to open the dashboard for servers where you have Manage Server or a staff dashboard role.'),
       failed && alert('error', 'triangle-alert', 'Discord sign-in did not finish. Please try again.'),
       h('a', { class: 'btn btn-primary btn-large', href: `/auth/login?next=${encodeURIComponent(location.pathname)}` }, h('span', null, 'Sign in with Discord'))),
     credit()));
@@ -97,6 +98,34 @@ function setNav(open) {
   if (open) el.side.querySelector('a, button')?.focus();
 }
 
+// Dashboard branding set by a bot owner in Bot settings.
+const hexColor = (value) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? value.toLowerCase() : null);
+const mix = (color, toward, amount) => {
+  const channel = (hex, i) => Number.parseInt(hex.slice(i, i + 2), 16);
+  const out = [1, 3, 5].map((i) => Math.round(channel(color, i) + (channel(toward, i) - channel(color, i)) * amount));
+  return `#${out.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+};
+const readableInk = (color) => {
+  const channel = (i) => {
+    const v = Number.parseInt(color.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) > 0.4 ? '#07100a' : '#ece8dd';
+};
+
+function applyBrand() {
+  const dash = state.me.dashboard ?? {};
+  const accent = hexColor(dash.accent);
+  const style = document.documentElement.style;
+  if (accent) {
+    style.setProperty('--accent', accent);
+    style.setProperty('--accent-hover', mix(accent, readableInk(accent) === '#07100a' ? '#000000' : '#ffffff', 0.16));
+    style.setProperty('--accent-ink', readableInk(accent));
+  }
+}
+const dashName = () => state.me?.dashboard?.name || state.me?.brand?.name || 'Dashboard';
+const dashLogo = () => state.me?.dashboard?.logo || state.me?.bot?.avatarUrl;
+
 const initials = (name) => name.split(/\s+/).filter(Boolean).map((w) => Array.from(w)[0]).join('').slice(0, 4);
 const guildIcon = (g, cls) => (g.icon ? h('img', { class: cls, src: g.icon, alt: '' }) : h('span', { class: `${cls} initials` }, initials(g.name)));
 
@@ -104,10 +133,10 @@ function renderRail() {
   const current = state.guild?.id;
   el.rail.replaceChildren(
     h('a', { class: 'rail-item', href: '/', title: 'Your servers', 'aria-label': 'Your servers', 'aria-current': state.path === '/' ? 'page' : null },
-      h('img', { class: 'rail-icon', src: state.me.bot.avatarUrl, alt: '' })),
+      h('img', { class: 'rail-icon', src: dashLogo(), alt: '' })),
     h('span', { class: 'rail-sep', 'aria-hidden': 'true' }),
     ...state.guilds.filter((g) => g.hasBot).map((g) => h('a', { class: 'rail-item', href: `/servers/${g.id}`, title: g.name, 'aria-label': g.name, 'aria-current': g.id === current ? 'page' : null }, guildIcon(g, 'rail-icon'))),
-    h('a', { class: 'rail-item rail-add', href: state.me.bot.invite, target: '_blank', rel: 'noopener', title: 'Add the bot to a server', 'aria-label': 'Add the bot to a server (opens Discord)' },
+    state.me.bot.invite && h('a', { class: 'rail-item rail-add', href: state.me.bot.invite, target: '_blank', rel: 'noopener', title: 'Add the bot to a server', 'aria-label': 'Add the bot to a server (opens Discord)' },
       h('span', { class: 'rail-icon' }, icon('plus'))),
     h('span', { class: 'rail-fill' }),
     state.me.owner && h('a', { class: 'rail-item', href: '/bot', title: 'Bot settings', 'aria-label': 'Bot settings', 'aria-current': state.path === '/bot' ? 'page' : null },
@@ -119,6 +148,24 @@ const navLink = (href, iconName, label, badge) => h('a', { class: 'nav-link', hr
   iconName && icon(iconName), h('span', null, label), badge && h('span', { class: 'nav-badge' }, badge));
 const navGroup = (title, links) => h('div', { class: 'nav-group' }, h('p', { class: 'nav-group-title' }, title), h('div', { class: 'nav-links' }, links));
 
+function canViewPage(key) {
+  const access = state.guild?.data?.access;
+  if (!access) return true;
+  if (access.manager) return true;
+  const page = BY_KEY.get(key);
+  if (page?.managerOnly) return false;
+  return access.pages?.[key] === 'view' || access.pages?.[key] === 'edit';
+}
+
+function canEditPage(key) {
+  const access = state.guild?.data?.access;
+  if (!access) return true;
+  if (access.manager) return true;
+  const page = BY_KEY.get(key);
+  if (page?.managerOnly) return false;
+  return access.pages?.[key] === 'edit';
+}
+
 function renderSide(kind) {
   const { me } = state;
   let head;
@@ -128,14 +175,25 @@ function renderSide(kind) {
     const data = state.guild.data;
     const name = data?.guild.name ?? state.guilds.find((g) => g.id === id)?.name ?? 'Server';
     const saved = state.store?.saved;
+    const isManager = data?.access?.manager !== false;
     head = h('div', { class: 'side-head' }, h('div', { class: 'side-head-text' },
       h('h2', { class: 'side-title' }, name),
-      h('p', { class: 'side-sub' }, data ? `${number(data.guild.memberCount)} members` : 'Loading…')));
-    nav = GROUPS.map((group) => navGroup(group, SECTIONS.filter((s) => s.group === group).map((s) => navLink(
-      s.key === 'overview' ? `/servers/${id}` : `/servers/${id}/${s.key}`, s.icon, s.label, saved && s.module && !saved.modules[s.module] ? 'Off' : null))));
+      h('p', { class: 'side-sub' }, data ? `${number(data.guild.memberCount)} members${isManager ? '' : ' · Staff'}` : 'Loading…')));
+    nav = data
+      ? GROUPS.map((group) => {
+        const visible = SECTIONS.filter((s) => s.group === group && canViewPage(s.key));
+        if (!visible.length) return null;
+        return navGroup(group, visible.map((s) => {
+          let badge = null;
+          if (saved && s.module && !saved.modules[s.module]) badge = 'Off';
+          else if (!isManager && !READONLY_PAGES.has(s.key) && data.access?.pages?.[s.key] === 'view') badge = 'View';
+          return navLink(s.key === 'overview' ? `/servers/${id}` : `/servers/${id}/${s.key}`, s.icon, s.label, badge);
+        }));
+      }).filter(Boolean)
+      : [];
   } else {
-    head = h('div', { class: 'side-head' }, h('img', { class: 'side-avatar', src: me.bot.avatarUrl, alt: '' }),
-      h('div', { class: 'side-head-text' }, h('h2', { class: 'side-title' }, me.brand.name), h('p', { class: 'side-sub' }, 'Dashboard')));
+    head = h('div', { class: 'side-head' }, h('img', { class: 'side-avatar', src: dashLogo(), alt: '' }),
+      h('div', { class: 'side-head-text' }, h('h2', { class: 'side-title' }, dashName()), h('p', { class: 'side-sub' }, 'Dashboard')));
     nav = kind === 'bot'
       ? [navGroup('Bot settings', BOT_PAGE.anchors.map(([id, label]) => navLink(`#${id}`, ANCHOR_ICONS[id], label)))]
       : [navGroup('Dashboard', [navLink('/', 'house', 'Your servers'), me.owner && navLink('/bot', 'settings', 'Bot settings')])];
@@ -262,6 +320,8 @@ function createCtx(page) {
   const { me, store } = state;
   const data = state.guild?.data ?? null;
   const isBot = page === BOT_PAGE;
+  const isManager = isBot ? true : Boolean(data?.access?.manager ?? true);
+  const readOnly = isBot ? false : !canEditPage(page.key);
   const channels = new Map(data?.channels.map((c) => [c.id, c.name]));
   const roles = new Map(data?.roles.map((r) => [r.id, r.name]));
   return {
@@ -269,8 +329,13 @@ function createCtx(page) {
     data,
     botData: state.botData,
     ui: state.ui,
+    isManager,
+    readOnly,
+    canView: canViewPage,
+    canEdit: canEditPage,
     get: (path) => getPath(state.store.draft, path),
     set(path, value, { refresh = false, focus } = {}) {
+      if (readOnly) return;
       setPath(state.store.draft, path, value);
       state.barError = null;
       if (refresh) paint({ focus });
@@ -287,9 +352,9 @@ function createCtx(page) {
     e: (slot) => (isBot ? state.store.draft.emojis[slot] || me.slots[slot].unicode : state.store.draft.appearance.emojis[slot] || me.botEmojis[slot]),
     channel: (id) => (id ? channels.get(id) ?? null : null),
     role: (id) => (id ? roles.get(id) ?? null : null),
-    bot: { name: me.bot.name, avatar: me.bot.avatarUrl, bot: true },
+    bot: { name: me.bot.name, avatar: dashLogo(), bot: true },
     member: { name: me.user.name, avatar: me.user.avatarUrl ?? DEFAULT_AVATAR },
-    vars: { user: `<@${me.user.id}>`, 'user.name': me.user.name, 'user.tag': me.user.username, 'user.id': me.user.id, server: data?.guild.name ?? 'your server', count: data?.guild.memberCount ?? 1 },
+    vars: { user: `<@${me.user.id}>`, 'user.name': me.user.name, 'user.tag': me.user.username, 'user.id': me.user.id, server: data?.guild.name ?? 'your server', count: data?.guild.memberCount ?? 1, inviter: me.user.name, invites: 12 },
     names: { users: { [me.user.id]: me.user.name }, channels: Object.fromEntries(channels), roles: Object.fromEntries(roles) },
     dirty,
     refresh: (options) => paint(options),
@@ -297,6 +362,7 @@ function createCtx(page) {
     fetch: (path) => api(isBot ? path : `/guilds/${data.guild.id}${path}`),
     post: (path, body) => api(isBot ? path : `/guilds/${data.guild.id}${path}`, { method: 'POST', body }),
     patch: (path, body) => api(isBot ? path : `/guilds/${data.guild.id}${path}`, { method: 'PATCH', body }),
+    put: (path, body) => api(isBot ? path : `/guilds/${data.guild.id}${path}`, { method: 'PUT', body }),
     del: (path) => api(isBot ? path : `/guilds/${data.guild.id}${path}`, { method: 'DELETE', body: {} }),
     applySaved(settings) {
       state.store.saved = settings;
@@ -318,11 +384,24 @@ function pageHead(page, ctx) {
     const on = ctx.get(`modules.${page.module}`);
     items.push(h('label', { class: 'module-switch', for: 'module-switch' },
       h('span', { class: 'module-state' }, on ? 'On' : 'Off'),
-      h('input', { type: 'checkbox', role: 'switch', class: 'switch', id: 'module-switch', checked: on, 'aria-label': `${page.label} module`,
+      h('input', { type: 'checkbox', role: 'switch', class: 'switch', id: 'module-switch', checked: on, disabled: ctx.readOnly, 'aria-label': `${page.label} module`,
         onchange: (e) => ctx.set(`modules.${page.module}`, e.target.checked, { refresh: true, focus: 'module-switch' }) })));
   }
   if (page.intro) items.push(h('p', { class: 'page-intro' }, page.intro));
+  if (ctx.readOnly && !READONLY_PAGES.has(page.key)) {
+    items.push(h('div', { class: 'page-readonly-banner' },
+      alert('info', 'eye', 'View-only access. You can review these settings, but only managers or editors can make changes.')));
+  }
   return items;
+}
+
+function lockReadOnly(container) {
+  if (!container) return;
+  container.classList.add('is-readonly');
+  for (const node of container.querySelectorAll('input, select, textarea, button')) {
+    if (node.getAttribute('role') === 'tab' || node.hasAttribute('data-readonly-ok')) continue;
+    node.disabled = true;
+  }
 }
 
 function paintPreview() {
@@ -344,9 +423,11 @@ function paint({ focus } = {}) {
   if (view.page.render) {
     view.body.replaceChildren();
     append(view.body, [view.page.render(view.ctx)]);
+    if (view.ctx.readOnly && !READONLY_PAGES.has(view.page.key)) lockReadOnly(view.body);
   } else {
     view.form.replaceChildren();
     append(view.form, [view.page.form(view.ctx)]);
+    if (view.ctx.readOnly && !READONLY_PAGES.has(view.page.key)) lockReadOnly(view.form);
     paintPreview();
   }
   updateBar();
@@ -376,7 +457,7 @@ function mountPage(page) {
       h('div', { class: 'stage-head' }, h('h2', { class: 'pixel' }, 'In Discord'), h('p', { class: 'stage-sub' }, 'Example messages with your settings')),
       stage));
   state.view = { page, ctx, head, form, stage, body };
-  el.main.replaceChildren(h('div', { class: 'page' }, head, body, page.extra?.(ctx)), savebar());
+  el.main.replaceChildren(h('div', { class: 'page' }, head, body, page.extra?.(ctx)), !ctx.readOnly && savebar());
   paint({ focus: null });
   el.main.scrollTop = 0;
   el.title.textContent = ctx.data?.guild.name ?? page.label;
@@ -400,13 +481,13 @@ function homePage() {
   renderRail();
   renderSide('home');
   el.title.textContent = 'Your servers';
-  document.title = `${state.me.brand.name} dashboard`;
+  document.title = `${dashName()} dashboard`;
   const list = state.guilds;
   const upd = state.me.owner ? state.me.update : null;
   el.main.replaceChildren(h('div', { class: 'page' },
     h('header', { class: 'page-head' },
       h('div', { class: 'page-title' }, icon('house', 'icon icon-title'), h('h1', { class: 'pixel' }, 'Your servers')),
-      h('p', { class: 'page-intro' }, 'Servers where you have the Manage Server permission. Open one to set it up.')),
+      h('p', { class: 'page-intro' }, 'Servers you can open in the dashboard. Open one to view or change its settings.')),
     upd && h('div', { class: 'home-banner' }, alert('info', 'download',
       'Update available: ', h('code', { class: 'mono' }, upd.current), ' → ', h('code', { class: 'mono' }, upd.latest),
       upd.title ? ` — ${upd.title}. ` : '. ',
@@ -414,11 +495,11 @@ function homePage() {
     list.length
       ? h('ul', { class: 'server-list' }, list.map((g) => h('li', { class: 'server-row' },
         guildIcon(g, 'server-icon'),
-        h('div', { class: 'server-text' }, h('p', { class: 'server-name' }, g.name), h('p', { class: 'server-sub' }, g.hasBot ? 'Bot added' : 'Bot not added yet')),
+        h('div', { class: 'server-text' }, h('p', { class: 'server-name' }, g.name), h('p', { class: 'server-sub' }, g.hasBot ? (g.manager === false ? 'Staff access' : 'Bot added') : 'Bot not added yet')),
         g.hasBot
           ? h('a', { class: 'btn btn-secondary', href: `/servers/${g.id}`, 'aria-label': `Open ${g.name}` }, h('span', null, 'Open'), icon('chevron-right'))
-          : h('a', { class: 'btn btn-primary', href: g.invite, target: '_blank', rel: 'noopener', 'aria-label': `Add the bot to ${g.name} (opens Discord)` }, icon('plus'), h('span', null, 'Add bot')))))
-      : h('p', { class: 'empty' }, "You don't manage any servers yet. You need the Manage Server permission in a server to set the bot up there."),
+          : g.invite && h('a', { class: 'btn btn-primary', href: g.invite, target: '_blank', rel: 'noopener', 'aria-label': `Add the bot to ${g.name} (opens Discord)` }, icon('plus'), h('span', null, 'Add bot')))))
+      : h('p', { class: 'empty' }, "You don't have access to any servers yet. You need the Manage Server permission or a staff dashboard role in a server."),
     h('p', { class: 'fine' }, 'Just added the bot? Reload this page. Missing a server? Sign out and back in to refresh the list.')));
 }
 
@@ -443,15 +524,22 @@ async function serverPage(id, key) {
       return problem(error.message, h('a', { class: 'btn btn-secondary', href: '/' }, h('span', null, 'Back to your servers')));
     }
   }
-  const page = BY_KEY.get(key);
-  if (!page || key === 'overview') {
-    if (location.pathname !== `/servers/${id}`) history.replaceState(null, '', `/servers/${id}`);
-    state.path = `/servers/${id}`;
+  let page = BY_KEY.get(key);
+  if (!page || !canViewPage(page.key)) {
+    page = SECTIONS.find((s) => canViewPage(s.key)) ?? null;
+    if (!page) {
+      renderRail();
+      renderSide('server');
+      return problem('You do not have access to any dashboard pages in this server.', h('a', { class: 'btn btn-secondary', href: '/' }, h('span', null, 'Back to your servers')));
+    }
   }
+  const wanted = page.key === 'overview' ? `/servers/${id}` : `/servers/${id}/${page.key}`;
+  if (location.pathname !== wanted) history.replaceState(null, '', wanted);
+  state.path = wanted;
   renderRail();
   renderSide('server');
-  mountPage(page ?? BY_KEY.get('overview'));
-  document.title = `${page?.label ?? 'Overview'} · ${state.guild.data.guild.name}`;
+  mountPage(page);
+  document.title = `${page.label} · ${state.guild.data.guild.name}`;
 }
 
 async function botPage() {
@@ -470,7 +558,7 @@ async function botPage() {
   if (ticket !== state.ticket) return;
   state.store = { saved: state.botData.settings, draft: clone(state.botData.settings), path: '/bot', labels: new Map() };
   mountPage(BOT_PAGE);
-  document.title = `Bot settings · ${state.me.brand.name}`;
+  document.title = `Bot settings · ${dashName()}`;
 }
 
 function route() {
@@ -534,6 +622,7 @@ async function boot() {
     if (error.status !== 401) fatal(error.message);
     return;
   }
+  applyBrand();
   shell();
   route();
 }

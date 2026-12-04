@@ -1,11 +1,11 @@
-// Leveling: members earn XP for chatting, level up, and can unlock reward roles.
+// Leveling: members earn XP for chatting and for time in voice, level up, and can unlock reward roles.
 import { randomInt } from 'node:crypto';
 import { AttachmentBuilder, Events, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { renderRankCard } from '../cards.js';
 import { sql } from '../db.js';
 import { getGuild } from '../settings.js';
 import { embed, ok, palette, reply, theme } from '../theme.js';
-import { fill, memberVars, UserError } from '../util.js';
+import { fill, formatDuration, givenRoleProblem, memberVars, UserError } from '../util.js';
 
 // XP needed to go from `level` to the next one.
 export const xpToNext = (level) => 5 * level ** 2 + 50 * level + 100;
@@ -27,6 +27,10 @@ const setXp = (guildId, userId, xp) =>
 export const leaderboard = (guildId, limit = 10, offset = 0) =>
   sql('SELECT user_id, xp FROM levels WHERE guild_id = ? ORDER BY xp DESC LIMIT ? OFFSET ?').all(guildId, limit, offset);
 
+const addVoiceMinute = (guildId, userId) =>
+  sql('INSERT INTO voice_time (guild_id, user_id, minutes) VALUES (?, ?, 1) ON CONFLICT(guild_id, user_id) DO UPDATE SET minutes = minutes + 1').run(guildId, userId);
+export const voiceMinutes = (guildId, userId) => sql('SELECT minutes FROM voice_time WHERE guild_id = ? AND user_id = ?').get(guildId, userId)?.minutes ?? 0;
+
 // Gives the reward roles earned at `level`. Without stacking, only the highest earned reward is kept.
 async function applyRewards(member, level) {
   const settings = getGuild(member.guild.id).leveling;
@@ -35,7 +39,7 @@ async function applyRewards(member, level) {
     .filter((r) => r.role && r.level <= level && member.guild.roles.cache.get(r.role))
     .sort((a, b) => a.level - b.level)
     .map((r) => r.role)
-    .filter((id) => top.comparePositionTo(id) > 0);
+    .filter((id) => top.comparePositionTo(id) > 0 && !givenRoleProblem(member.guild.roles.cache.get(id)));
   const keep = settings.stackRewards ? earned : earned.slice(-1);
   const drop = settings.stackRewards ? [] : earned.slice(0, -1).filter((id) => member.roles.cache.has(id));
   const add = keep.filter((id) => !member.roles.cache.has(id));
@@ -47,18 +51,28 @@ async function applyRewards(member, level) {
   }
 }
 
-async function announce(message, level) {
-  const settings = getGuild(message.guildId).leveling;
+// Announces a level-up in the configured place. `channel` is where the member was active; voice
+// channels are not text channels, so those fall back to the announce channel or the system channel.
+async function announce(guild, member, level, channel = null) {
+  const settings = getGuild(guild.id).leveling;
   if (settings.announce === 'off') return;
-  const t = theme(message.guildId);
-  const text = fill(settings.message, { ...memberVars(message.member), level });
+  const t = theme(guild.id);
+  const text = fill(settings.message, { ...memberVars(member), level });
   const payload = { embeds: [embed(t, { text: `${t.e('level')} ${text}` })] };
   if (settings.announce === 'dm') {
-    await message.author.send(payload).catch(() => {});
+    await member.send(payload).catch(() => {});
     return;
   }
-  const channel = settings.announce === 'channel' ? message.guild.channels.cache.get(settings.channel) : message.channel;
-  if (channel?.isTextBased()) await channel.send(payload).catch(() => {});
+  const target = settings.announce === 'channel'
+    ? guild.channels.cache.get(settings.channel)
+    : [channel, guild.channels.cache.get(settings.channel), guild.systemChannel].find((c) => c?.isTextBased());
+  if (target?.isTextBased()) await target.send(payload).catch(() => {});
+}
+
+// The one path for a level-up: reward roles, then the announcement. Used by chat and voice XP.
+async function grantLevel(guild, member, level, channel = null) {
+  await applyRewards(member, level);
+  await announce(guild, member, level, channel);
 }
 
 const cooldowns = new Map(); // "guild:user" -> last XP time
@@ -80,9 +94,51 @@ async function onMessage(message) {
   setXp(message.guildId, message.author.id, after);
   const oldLevel = levelInfo(before).level;
   const newLevel = levelInfo(after).level;
-  if (newLevel > oldLevel) {
-    await applyRewards(message.member, newLevel);
-    await announce(message, newLevel);
+  if (newLevel > oldLevel) await grantLevel(message.guild, message.member, newLevel, message.channel);
+}
+
+// Voice states that earn XP this minute. Bots never earn, self-muted members still do, deafened
+// members (self or server) do not, and a member needs at least one other earner in the channel.
+// The AFK channel, ignored channels and ignored roles are skipped.
+export function voiceEarners(states, settings, afkChannelId) {
+  const perChannel = new Map();
+  for (const state of states) {
+    if (!state.channelId || state.channelId === afkChannelId) continue;
+    if (state.deaf || state.selfDeaf) continue;
+    if (settings.ignoredChannels.includes(state.channelId)) continue;
+    const member = state.member;
+    if (!member?.user || member.user.bot) continue;
+    if (member.roles.cache.some((r) => settings.ignoredRoles.includes(r.id))) continue;
+    if (!perChannel.has(state.channelId)) perChannel.set(state.channelId, []);
+    perChannel.get(state.channelId).push(state);
+  }
+  return [...perChannel.values()].filter((inChannel) => inChannel.length > 1).flat();
+}
+
+// One pass over every server's voice states, once a minute. A slow pass never overlaps the next.
+let voiceRunning = false;
+export async function voiceXpTick(client) {
+  if (voiceRunning) return;
+  voiceRunning = true;
+  try {
+    for (const guild of client.guilds.cache.values()) {
+      const settings = getGuild(guild.id);
+      if (!settings.modules.leveling) continue;
+      const l = settings.leveling;
+      if (!l.voiceXp || l.voiceXpAmount < 1) continue;
+      for (const state of voiceEarners([...guild.voiceStates.cache.values()], l, guild.afkChannelId)) {
+        const { member } = state;
+        addVoiceMinute(guild.id, member.id);
+        const before = getXp(guild.id, member.id);
+        const after = before + l.voiceXpAmount;
+        setXp(guild.id, member.id, after);
+        if (levelInfo(after).level > levelInfo(before).level) {
+          await grantLevel(guild, member, levelInfo(after).level, guild.channels.cache.get(state.channelId));
+        }
+      }
+    }
+  } finally {
+    voiceRunning = false;
   }
 }
 
@@ -102,6 +158,7 @@ const rank = {
     const xp = getXp(interaction.guildId, user.id);
     const info = levelInfo(xp);
     const { position } = sql('SELECT COUNT(*) + 1 AS position FROM levels WHERE guild_id = ? AND xp > ?').get(interaction.guildId, xp);
+    const voice = voiceMinutes(interaction.guildId, user.id);
     if (getGuild(interaction.guildId).leveling.rankCard) {
       if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
       try {
@@ -116,7 +173,10 @@ const rank = {
           avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
           colors: palette(interaction.guildId),
         });
-        await reply(interaction, { files: [new AttachmentBuilder(png, { name: 'rank.png' })] });
+        await reply(interaction, {
+          files: [new AttachmentBuilder(png, { name: 'rank.png' })],
+          content: voice ? `${theme(interaction.guildId).e('voice')} ${formatDuration(voice * 60_000)} in voice` : undefined,
+        });
         return;
       } catch (error) {
         console.warn(`[leveling] Rank card render failed in ${interaction.guildId}: ${error.message}`);
@@ -127,7 +187,7 @@ const rank = {
       embeds: [embed(t, {
         title: `${t.e('level')} ${user.username}`,
         thumbnail: user.displayAvatarURL({ size: 256 }),
-        text: `\`${bar(info.current, info.needed)}\` ${info.current} / ${info.needed} XP`,
+        text: `\`${bar(info.current, info.needed)}\` ${info.current} / ${info.needed} XP${voice ? ` · ${formatDuration(voice * 60_000)} in voice` : ''}`,
         fields: [
           { name: 'Level', value: `${info.level}`, inline: true },
           { name: 'Rank', value: xp ? `#${position}` : 'Unranked', inline: true },
@@ -197,6 +257,9 @@ export default {
 
   register(client) {
     client.on(Events.MessageCreate, (message) => onMessage(message).catch((error) => console.error('[leveling]', error)));
+    client.once(Events.ClientReady, () => {
+      setInterval(() => voiceXpTick(client).catch((error) => console.error('[leveling]', error)), 60_000).unref();
+    });
     setInterval(() => {
       const cutoff = Date.now() - 3_600_000;
       for (const [key, at] of cooldowns) if (at < cutoff) cooldowns.delete(key);

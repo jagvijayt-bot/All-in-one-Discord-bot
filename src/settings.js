@@ -13,6 +13,7 @@ const S = {
   int: (d, min, max) => ({ t: 'int', d, min, max }),
   str: (d = '', max = 2000, min = 0) => ({ t: 'str', d, max, min }),
   url: () => ({ t: 'url', d: '' }),
+  cdn: () => ({ t: 'cdn', d: '' }),
   repo: () => ({ t: 'repo', d: '' }),
   id: () => ({ t: 'id', d: null }),
   ids: (max = 25) => ({ t: 'ids', d: [], max }),
@@ -42,6 +43,9 @@ const LEAF = {
     return v;
   },
   url: (s, v, p) => (v === '' || (typeof v === 'string' && v.length <= 200 && /^https?:\/\/[^\s<>"]+$/.test(v)) ? v : fail(p, 'must be a link starting with http:// or https://')),
+  // Images the dashboard may show: Discord's own CDN only, because the Content Security Policy
+  // allows no other host.
+  cdn: (s, v, p) => (v === '' || (typeof v === 'string' && v.length <= 300 && /^https:\/\/cdn\.discordapp\.com\/[^\s<>"']+$/.test(v)) ? v : fail(p, 'must be a link on cdn.discordapp.com')),
   repo: (s, v, p) => {
     if (typeof v !== 'string') fail(p, 'must be text');
     const clean = v.trim();
@@ -137,6 +141,7 @@ export const MODULES = {
   automod: { label: 'Automod', on: false },
   logging: { label: 'Logging', on: true },
   welcome: { label: 'Welcome', on: true },
+  invites: { label: 'Invite tracker', on: true },
   leveling: { label: 'Leveling', on: true },
   music: { label: 'Music', on: true },
   tickets: { label: 'Tickets', on: true },
@@ -146,13 +151,29 @@ export const MODULES = {
   rolemenus: { label: 'Role menus', on: true },
   suggestions: { label: 'Suggestions', on: true },
   stickies: { label: 'Sticky messages', on: true },
+  autothreads: { label: 'Auto threads', on: true },
+  events: { label: 'Event announcements', on: true },
+  workflows: { label: 'Workflows', on: true },
+  counting: { label: 'Counting', on: true },
+  stats: { label: 'Server stats', on: true },
   starboard: { label: 'Starboard', on: false },
   schedules: { label: 'Schedules', on: true },
   customcommands: { label: 'Custom commands', on: true },
   minecraft: { label: 'Minecraft', on: true },
   alerts: { label: 'Social alerts', on: true },
   fun: { label: 'Fun', on: true },
+  games: { label: 'Games', on: true },
 };
+
+// Dashboard pages that a server manager (Manage Server) may grant to staff roles.
+// Never includes 'staff', 'bot', 'permissions', or settings import/export.
+export const STAFF_PAGE_KEYS = [
+  'overview', 'insights', 'appearance', 'modules', 'audit',
+  'moderation', 'automod', 'logging',
+  'welcome', 'invites', 'leveling', 'starboard', 'rolemenus', 'suggestions', 'autoresponder',
+  'autothreads', 'events', 'counting', 'customcommands', 'alerts',
+  'embeds', 'schedules', 'minecraft', 'music', 'tickets', 'tempvoice', 'stats',
+];
 
 export const guildSchema = {
   modules: Object.fromEntries(Object.entries(MODULES).map(([key, m]) => [key, S.bool(m.on)])),
@@ -162,6 +183,7 @@ export const guildSchema = {
     requireReason: S.bool(false),
   },
   automod: {
+    scamLinks: S.bool(true),
     invites: S.bool(true),
     links: S.bool(false),
     allowedDomains: S.words(50, 100),
@@ -207,6 +229,8 @@ export const guildSchema = {
     xpMin: S.int(15, 1, 500),
     xpMax: S.int(25, 1, 500),
     cooldown: S.int(60, 0, 3600),
+    voiceXp: S.bool(true),
+    voiceXpAmount: S.int(10, 1, 100),
     rewards: S.list({ level: S.int(5, 1, 1000), role: S.id() }, 50),
     stackRewards: S.bool(true),
     ignoredChannels: S.ids(),
@@ -275,6 +299,64 @@ export const guildSchema = {
       50,
     ),
   },
+  autothreads: {
+    channels: S.list({
+      channel: S.id(),
+      name: S.str('{user.name}: {message}', 100, 1),
+      archive: S.pick('1440', ['60', '1440', '4320', '10080']),
+      message: S.str('', 2000),
+    }, 20),
+  },
+  events: {
+    channel: S.id(),
+    role: S.id(),
+    onCreate: S.bool(true),
+    onStart: S.bool(true),
+    remindMinutes: S.int(0, 0, 1440),
+    createText: S.str('New event: **{event}**', 500, 1),
+    startText: S.str('**{event}** is starting now!', 500, 1),
+    remindText: S.str('**{event}** starts {time}.', 500, 1),
+  },
+  workflows: {
+    items: S.list(
+      {
+        name: S.str('New workflow', 80, 1),
+        enabled: S.bool(false),
+        trigger: S.pick('message', ['message', 'join', 'reaction', 'schedule']),
+        channel: S.id(),
+        contains: S.str('', 200),
+        messageId: S.id(),
+        emoji: S.emoji(),
+        interval: S.int(15, 5, 10080),
+        conditions: S.list(
+          {
+            type: S.pick('hasRole', ['hasRole', 'lacksRole', 'channel', 'contains', 'accountAge']),
+            role: S.id(),
+            channel: S.id(),
+            text: S.str('', 200),
+            days: S.int(7, 0, 3650),
+          },
+          10,
+        ),
+        actions: S.list(
+          {
+            type: S.pick('send', ['send', 'reply', 'dm', 'addRole', 'removeRole']),
+            channel: S.id(),
+            message: S.str('', 2000),
+            role: S.id(),
+          },
+          10,
+        ),
+      },
+      25,
+    ),
+  },
+  invites: {
+    fakeAgeDays: S.int(7, 0, 365),
+    log: S.bool(true),
+    rewards: S.list({ invites: S.int(5, 1, 10000), role: S.id() }, 50),
+    stackRewards: S.bool(true),
+  },
   rolemenus: {
     menus: S.list(
       {
@@ -282,6 +364,9 @@ export const guildSchema = {
         title: S.str('Pick your roles', 256, 1),
         description: S.str('Click a button to add or remove a role.', 2000),
         messageId: S.id(),
+        style: S.pick('buttons', ['buttons', 'dropdown']),
+        single: S.bool(false),
+        requiredRole: S.id(),
         roles: S.list({ role: S.id(), label: S.str('', 80), emoji: S.emoji() }, 25),
       },
       20,
@@ -340,6 +425,41 @@ export const guildSchema = {
       15,
     ),
   },
+  counting: {
+    channel: S.id(),
+    resetOnWrong: S.bool(true),
+  },
+  stats: {
+    categoryName: S.str('Server stats', 100, 1),
+    categoryId: S.id(),
+    counters: {
+      members: { enabled: S.bool(true), template: S.str('Members: {count}', 100, 1), channelId: S.id() },
+      humans: { enabled: S.bool(true), template: S.str('Humans: {count}', 100, 1), channelId: S.id() },
+      bots: { enabled: S.bool(false), template: S.str('Bots: {count}', 100, 1), channelId: S.id() },
+      boosts: { enabled: S.bool(true), template: S.str('Boosts: {count}', 100, 1), channelId: S.id() },
+      channels: { enabled: S.bool(false), template: S.str('Channels: {count}', 100, 1), channelId: S.id() },
+      roles: { enabled: S.bool(false), template: S.str('Roles: {count}', 100, 1), channelId: S.id() },
+    },
+  },
+  staff: {
+    roles: S.list(
+      {
+        role: S.id(),
+        pages: S.list(
+          {
+            page: S.pick('overview', STAFF_PAGE_KEYS),
+            access: S.pick('view', ['view', 'edit']),
+          },
+          40,
+        ),
+      },
+      25,
+    ),
+  },
+  // The first-run checklist on the Overview page. Dismissing it is remembered here.
+  setup: {
+    dismissed: S.bool(false),
+  },
 };
 
 // Bot-wide settings, edited by bot owners. Empty values fall back to config.js.
@@ -352,6 +472,14 @@ export const botSchema = {
   },
   colors: colorSpecs(),
   emojis: emojiSpecs(),
+  // How the dashboard itself looks. The logo must be on Discord's CDN (the CSP allows no other
+  // host); the CSS is served as a same-origin file, cleaned first.
+  dashboard: {
+    name: S.str('', 32),
+    logo: S.cdn(),
+    accent: S.color(),
+    css: S.str('', 20_000),
+  },
   updater: {
     mode: S.pick('', ['', 'off', 'notify', 'auto']),
     channel: S.pick('', ['', 'main', 'releases']),

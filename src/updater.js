@@ -220,7 +220,9 @@ export function getUpdaterConfig() {
   const envChannel = ['main', 'releases'].includes(process.env.UPDATE_CHANNEL) ? process.env.UPDATE_CHANNEL : 'main';
   const envRepo = isValidRepo(process.env.UPDATE_REPO) ? process.env.UPDATE_REPO : DEFAULT_REPO;
 
-  const mode = saved.mode || envMode;
+  // In Docker the code lives in the image, so updates are a rebuild: the updater only notifies.
+  const chosen = saved.mode || envMode;
+  const mode = process.env.MELON_DOCKER === '1' && chosen === 'auto' ? 'notify' : chosen;
   const channel = saved.channel || envChannel;
   const repo = isValidRepo(saved.repo) ? saved.repo : envRepo;
   const branch = (process.env.UPDATE_BRANCH || 'main').trim() || 'main';
@@ -507,6 +509,7 @@ function scheduleDeferRetry() {
 
 export async function applyUpdate({ force = false, trigger = 'manual' } = {}) {
   if (state.updating) throw new UserError('An update is already running.');
+  if (process.env.MELON_DOCKER === '1') throw new UserError('This bot runs in Docker. Update it on the host: git pull, then docker compose up -d --build.');
   const cfg = getUpdaterConfig();
   if (!isValidRepo(cfg.repo)) throw new UserError('Update repository must be in the format owner/repo.');
 

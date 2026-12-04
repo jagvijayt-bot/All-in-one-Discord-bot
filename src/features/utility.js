@@ -15,7 +15,8 @@ import {
 import { sql } from '../db.js';
 import { getGuild } from '../settings.js';
 import { embed, note, ok, reply, theme } from '../theme.js';
-import { dashboardUrl, formatDuration, inviteUrl, parseDuration, truncate, UserError } from '../util.js';
+import { canOpenDashboard, dashboardLink, isPrivate } from '../access.js';
+import { formatDuration, inviteUrl, parseDuration, truncate, UserError } from '../util.js';
 
 const SOURCE_URL = 'https://github.com/jagvijayt-bot/All-in-one-Discord-bot';
 
@@ -46,7 +47,12 @@ const help = {
         fields,
         footer: true,
       })],
-      components: links([['Dashboard', dashboardUrl()], ['Website', t.brand.website], ['Support', t.brand.support]]),
+      // The dashboard address stays private: only members who can open it get a link, in this private reply.
+      components: links([
+        ['Dashboard', canOpenDashboard(interaction.member) ? dashboardLink(`/servers/${interaction.guildId}`) : null],
+        ['Website', t.brand.website],
+        ['Support', t.brand.support],
+      ]),
       flags: MessageFlags.Ephemeral,
     });
   },
@@ -85,8 +91,7 @@ const botinfo = {
         footer: true,
       })],
       components: links([
-        ['Invite', inviteUrl(client)],
-        ['Dashboard', dashboardUrl()],
+        ['Invite', isPrivate() ? null : inviteUrl(client)],
         ['Website', t.brand.website],
         ['Support', t.brand.support],
         ['Source', SOURCE_URL],
@@ -165,11 +170,12 @@ const avatar = {
 const dashboard = {
   data: new SlashCommandBuilder().setName('dashboard').setDescription("Open this server's settings in the web dashboard"),
   async run(interaction) {
-    const url = dashboardUrl(`/servers/${interaction.guildId}`);
+    if (!canOpenDashboard(interaction.member)) throw new UserError('Only members with Manage Server or a staff dashboard role can open the dashboard.');
+    const url = dashboardLink(`/servers/${interaction.guildId}`);
     if (!url) throw new UserError("The dashboard isn't set up on this bot yet. The bot owner needs to set DASHBOARD_URL.");
     const t = theme(interaction.guildId);
     await reply(interaction, {
-      embeds: [note(t, 'dashboard', `Change ${t.brand.name}'s settings for **${interaction.guild.name}** in the dashboard.`)],
+      embeds: [note(t, 'dashboard', `Open ${t.brand.name}'s dashboard for **${interaction.guild.name}**. This link is only for you and works for one hour.`)],
       components: links([['Open dashboard', url]]),
       flags: MessageFlags.Ephemeral,
     });
@@ -179,6 +185,7 @@ const dashboard = {
 const invite = {
   data: new SlashCommandBuilder().setName('invite').setDescription('Get a link to add this bot to another server'),
   async run(interaction) {
+    if (isPrivate() && !interaction.client.owners?.has(interaction.user.id)) throw new UserError('This bot is private, so it can only be added to its own servers.');
     const t = theme(interaction.guildId);
     await reply(interaction, {
       embeds: [note(t, 'link', `Add **${t.brand.name}** to your server.`)],

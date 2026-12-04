@@ -3,13 +3,14 @@ import { AttachmentBuilder, Events } from 'discord.js';
 import { renderWelcomeCard } from '../cards.js';
 import { getGuild } from '../settings.js';
 import { embed, palette, theme } from '../theme.js';
-import { fill, memberVars, UserError } from '../util.js';
+import { fill, givenRoleProblem, memberVars, UserError } from '../util.js';
 import { tooYoung } from './automod.js';
+import { getStats, inviteVars, waitForJoinInvite } from './invites.js';
 
 // Builds the message for a template. Embeds don't ping, so a {user} template also gets a plain
 // mention above the embed.
-export function messagePayload(member, template, asEmbed) {
-  const text = fill(template, memberVars(member));
+export function messagePayload(member, template, asEmbed, extraVars = {}) {
+  const text = fill(template, { ...memberVars(member), ...extraVars });
   if (!asEmbed) return { content: text };
   const t = theme(member.guild.id);
   return {
@@ -19,10 +20,10 @@ export function messagePayload(member, template, asEmbed) {
 }
 
 // Builds the welcome channel payload, attaching a rendered PNG card when enabled.
-export async function welcomePayload(member, settings) {
-  const base = messagePayload(member, settings.message, settings.embed);
+export async function welcomePayload(member, settings, extraVars = {}) {
+  const base = messagePayload(member, settings.message, settings.embed, extraVars);
   if (!settings.card) return base;
-  const vars = memberVars(member);
+  const vars = { ...memberVars(member), ...extraVars };
   // Image cards can't show Discord mentions, so {user} becomes the display name there.
   const cardVars = { ...vars, user: vars['user.name'] };
   try {
@@ -62,7 +63,7 @@ function assignable(guild, roleIds) {
   const top = guild.members.me.roles.highest;
   return roleIds.filter((id) => {
     const role = guild.roles.cache.get(id);
-    return role && !role.managed && top.comparePositionTo(role) > 0;
+    return role && !role.managed && top.comparePositionTo(role) > 0 && !givenRoleProblem(role);
   });
 }
 
@@ -78,7 +79,8 @@ export async function sendWelcome(member) {
   if (!settings.channel) throw new UserError('Pick a welcome channel first.');
   const channel = member.guild.channels.cache.get(settings.channel);
   if (!channel?.isTextBased()) throw new UserError("The welcome channel doesn't exist anymore or isn't a text channel.");
-  await channel.send(await welcomePayload(member, settings));
+  const extra = { inviter: member.displayName ?? member.user.username, invites: String(getStats(member.guild.id, member.id).total) };
+  await channel.send(await welcomePayload(member, settings, extra));
 }
 
 export default {
@@ -94,10 +96,17 @@ export default {
       // Servers with rules screening: roles are given once the member accepts the rules.
       if (!member.pending) await giveRoles(member);
       const w = settings.welcome;
-      if (w.channel && member.guild.channels.cache.get(w.channel)?.isTextBased()) {
-        await post(member.guild, w.channel, await welcomePayload(member, w)).catch((error) => console.warn(`[welcome] ${member.guild.id}: ${error.message}`));
+      const needPost = Boolean(w.channel && member.guild.channels.cache.get(w.channel)?.isTextBased());
+      const needDm = Boolean(w.dm && !member.user.bot);
+      if (!needPost && !needDm) return;
+      const needsInvite = [w.message, w.card ? w.cardTitle : '', w.card ? w.cardSubtitle : '', w.dm]
+        .some((tpl) => tpl.includes('{inviter}') || tpl.includes('{invites}'));
+      const joinInfo = member.user.bot || !needsInvite ? null : await waitForJoinInvite(member.guild.id, member.id);
+      const extra = inviteVars(joinInfo, member.guild);
+      if (needPost) {
+        await post(member.guild, w.channel, await welcomePayload(member, w, extra)).catch((error) => console.warn(`[welcome] ${member.guild.id}: ${error.message}`));
       }
-      if (w.dm && !member.user.bot) await member.send(messagePayload(member, w.dm, w.embed)).catch(() => {});
+      if (needDm) await member.send(messagePayload(member, w.dm, w.embed, extra)).catch(() => {});
     });
 
     client.on(Events.GuildMemberUpdate, async (before, after) => {

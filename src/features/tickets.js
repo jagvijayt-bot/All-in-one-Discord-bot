@@ -21,7 +21,7 @@ import { sql } from '../db.js';
 import { getGuild, patchGuild } from '../settings.js';
 import { embed, note, ok, theme } from '../theme.js';
 import { formatTranscriptText, recordRating, saveTranscript, serializeMessages } from '../ticket-store.js';
-import { dashboardUrl, fill, formatDuration, memberVars, truncate, UserError } from '../util.js';
+import { fill, formatDuration, memberVars, truncate, UserError } from '../util.js';
 
 const MEMBER_ACCESS = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles, P.EmbedLinks];
 const MEMBER_ACCESS_NAMES = { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true, EmbedLinks: true };
@@ -553,17 +553,8 @@ async function closeTicket(interaction) {
       { name: 'Duration', value: formatDuration(Math.max(0, closedAt - ticket.created_at)), inline: true },
       { name: 'Messages', value: String(serialized.length), inline: true },
     ];
-    const dashBase = dashboardUrl();
-    const components = dashBase
-      ? [
-          new ActionRowBuilder().addComponents(
-            new ButtonBuilder()
-              .setStyle(ButtonStyle.Link)
-              .setLabel('View transcript')
-              .setURL(`${dashBase}/servers/${guild.id}/tickets?transcript=${saved.id}`),
-          ),
-        ]
-      : [];
+    // No dashboard link here: this message is seen by everyone in the log channel, and the
+    // dashboard address stays private. The transcript is attached, and listed on the Tickets page.
 
     await log.send({
       embeds: [
@@ -573,7 +564,6 @@ async function closeTicket(interaction) {
         }).setTimestamp(closedAt),
       ],
       files: [new AttachmentBuilder(Buffer.from(text, 'utf8'), { name: `${channel.name}.txt` })],
-      components,
       allowedMentions: { parse: [] },
     }).catch((error) => console.warn(`[tickets] Could not post transcript in ${guild.id}: ${error.message}`));
   }

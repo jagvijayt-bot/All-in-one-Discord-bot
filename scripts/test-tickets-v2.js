@@ -781,15 +781,14 @@ try {
     assert.equal(savedFull.messages.length, 2);
     assert.equal(savedFull.messages[0].id, 'msg-1', 'oldest message first');
 
-    // Log channel received summary + .txt attachment + View transcript link button
+    // Log channel received summary + .txt attachment, and never the dashboard address
+    // (everyone in the log channel sees this message, and the address stays private).
     assert.equal(logCh.sent.length, 1);
     const logPayload = logCh.sent[0].payload;
     assert.equal(logPayload.files.length, 1);
     assert.equal(logPayload.files[0].name, 'billing-alice-dev.txt');
-    const linkBtn = logPayload.components[0].toJSON().components[0];
-    assert.equal(linkBtn.style, ButtonStyle.Link);
-    assert.equal(linkBtn.label, 'View transcript');
-    assert.equal(linkBtn.url, `https://panel.melon.test/servers/${guildId}/tickets?transcript=${savedId}`);
+    assert.equal(logPayload.components, undefined, 'no link buttons');
+    assert.ok(!JSON.stringify(logPayload.embeds).includes('panel.melon.test'), 'no dashboard address in the log');
 
     // Opener received DM rating prompt with 5 buttons
     assert.equal(opener.dmSent.length, 1);

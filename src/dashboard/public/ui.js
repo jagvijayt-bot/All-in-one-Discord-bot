@@ -118,6 +118,8 @@ const TOKENS = {
   'user.id': "The member's ID",
   server: 'The server name',
   count: 'The member count',
+  inviter: "The inviter's display name (no ping)",
+  invites: "The inviter's total invites",
   level: 'The new level',
   channel: 'The channel the message was sent in',
   creator: 'The channel or streamer name',
@@ -367,7 +369,18 @@ function embedNode({ color, title, text, fields = [], thumbnail, image, footer, 
     thumbnail && h('img', { class: 'dc-thumb', src: thumbnail, alt: '' }));
 }
 
-export function message({ author, names, where, content, embeds = [], attachments = [], buttons = [], reactions = [], footnote }) {
+// A Discord dropdown, shown open: { placeholder, options: [{ label, description, emoji }] }.
+function selectNode({ placeholder, options = [] }) {
+  return h('div', { class: 'dc-select-wrap' },
+    h('div', { class: 'dc-select' }, h('span', { class: 'dc-select-placeholder' }, placeholder), icon('chevron-down', 'icon icon-xs')),
+    options.length > 0 && h('div', { class: 'dc-select-menu' }, options.map((o) => h('div', { class: 'dc-select-opt' },
+      o.emoji && emoji(o.emoji, 'dc-emoji'),
+      h('div', { class: 'dc-select-opt-text' },
+        h('p', { class: 'dc-select-opt-label' }, o.label),
+        o.description && h('p', { class: 'dc-select-opt-desc' }, o.description))))));
+}
+
+export function message({ author, names, where, content, embeds = [], attachments = [], buttons = [], select, thread, reactions = [], footnote }) {
   return h('article', { class: 'dc-msg' },
     where && h('p', { class: 'dc-where' }, icon(where.icon ?? 'hash', 'icon icon-xs'), where.text),
     h('div', { class: 'dc-row' },
@@ -378,6 +391,8 @@ export function message({ author, names, where, content, embeds = [], attachment
         embeds.map((e) => embedNode(e, names)),
         attachments.map((a) => h('img', { class: 'dc-attachment', src: a.url, alt: a.alt ?? '' })),
         buttons.length > 0 && h('div', { class: 'dc-actions' }, buttons.map((b) => h('span', { class: `dc-button dc-${b.style ?? 'secondary'}` }, b.emoji && emoji(b.emoji, 'dc-emoji'), b.label, b.link && icon('external-link', 'icon icon-xs')))),
+        select && selectNode(select),
+        thread && h('p', { class: 'dc-thread' }, icon('messages-square', 'icon icon-xs'), h('span', { class: 'dc-thread-name' }, thread.name), h('span', { class: 'dc-thread-meta' }, thread.meta)),
         reactions.length > 0 && h('div', { class: 'dc-reactions' }, reactions.map((r) => h('span', { class: 'dc-reaction' }, emoji(r.emoji, 'dc-emoji'), h('span', null, String(r.count))))),
         footnote && h('p', { class: 'dc-footnote' }, footnote))));
 }

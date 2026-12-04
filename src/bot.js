@@ -18,15 +18,19 @@ import {
   Partials,
 } from 'discord.js';
 import config from '../config.js';
+import { canOpenDashboard, dashboardLink, startAccess } from './access.js';
+import { startAnalytics } from './analytics.js';
 import { kv } from './db.js';
 import { getBot, getGuild, MODULES } from './settings.js';
 import { fail } from './theme.js';
-import { UserError, dashboardUrl } from './util.js';
+import { UserError } from './util.js';
 
 import utility from './features/utility.js';
 import moderation from './features/moderation.js';
+import temproles from './features/temproles.js';
 import automod from './features/automod.js';
 import logging from './features/logging.js';
+import invites from './features/invites.js';
 import welcome from './features/welcome.js';
 import leveling from './features/leveling.js';
 import music from './features/music.js';
@@ -37,19 +41,25 @@ import autoresponder from './features/autoresponder.js';
 import rolemenus from './features/rolemenus.js';
 import suggestions from './features/suggestions.js';
 import sticky from './features/sticky.js';
+import autothreads from './features/autothreads.js';
+import events from './features/events.js';
+import workflows from './features/workflows.js';
+import counting from './features/counting.js';
+import stats from './features/stats.js';
 import starboard from './features/starboard.js';
 import schedules from './features/schedules.js';
 import customcommands, { handleCustomInteraction, syncGuildCommands } from './features/customcommands.js';
 import minecraft from './features/minecraft.js';
 import alerts from './features/alerts.js';
 import fun from './features/fun.js';
+import games from './features/games.js';
 import emojis from './features/emoji.js';
 import owner from './features/owner.js';
 
 export const FEATURES = [
-  utility, moderation, automod, logging, welcome, leveling, music, tickets, giveaways, tempvoice,
-  autoresponder, rolemenus, suggestions, sticky, starboard, schedules, customcommands, minecraft,
-  alerts, fun, emojis, owner,
+  utility, moderation, temproles, automod, logging, invites, welcome, leveling, music, tickets, giveaways, tempvoice,
+  autoresponder, rolemenus, suggestions, sticky, autothreads, events, workflows, counting, stats, starboard, schedules, customcommands, minecraft,
+  alerts, fun, games, emojis, owner,
 ];
 
 // Collects commands and component handlers from every feature. Also used by scripts/check.js.
@@ -83,8 +93,9 @@ function explain(error) {
   return null;
 }
 
-function disabledMessage(feature) {
-  const link = dashboardUrl();
+// The dashboard link is only shown to members who can open it (the reply is private).
+function disabledMessage(feature, interaction) {
+  const link = canOpenDashboard(interaction.member) ? dashboardLink(`/servers/${interaction.guildId}/modules`) : null;
   const label = MODULES[feature.module]?.label ?? feature.name;
   return `The **${label}** module is turned off in this server.${link ? ` An admin can turn it on in the [dashboard](${link}).` : ''}`;
 }
@@ -126,7 +137,7 @@ async function route(interaction, { commands, components }) {
       return;
     }
     if (feature.module && !getGuild(interaction.guildId).modules[feature.module]) {
-      await fail(interaction, disabledMessage(feature));
+      await fail(interaction, disabledMessage(feature, interaction));
       return;
     }
     await run();
@@ -187,6 +198,8 @@ export async function startBot() {
       GatewayIntentBits.GuildMessageReactions,
       GatewayIntentBits.MessageContent,
       GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.GuildScheduledEvents,
+      GatewayIntentBits.GuildInvites,
     ],
     partials: [Partials.Message, Partials.Channel, Partials.GuildMember, Partials.Reaction],
     // Templates written by server admins may mention users and roles, never @everyone.
@@ -199,6 +212,7 @@ export async function startBot() {
   client.owners = new Set();
 
   for (const feature of FEATURES) feature.register?.(client);
+  startAnalytics(client);
   client.on(Events.InteractionCreate, (interaction) => route(interaction, registry));
   client.on(Events.Error, (error) => console.error('[discord]', error));
 
@@ -208,6 +222,7 @@ export async function startBot() {
 
   console.log(`[bot] Logged in as ${client.user.tag} in ${client.guilds.cache.size} servers.`);
   await loadOwners(client);
+  await startAccess(client);
   applyPresence(client);
   await deployCommands(client, registry.commands).catch((error) => console.error('[bot] Command registration failed:', error));
   for (const guild of client.guilds.cache.values()) {

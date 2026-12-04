@@ -1,0 +1,58 @@
+{
+  "_note": "Trimmed sample of a real public MEE6 leaderboard response. Names and IDs are examples.",
+  "page": 0,
+  "guild": {
+    "id": "600000000000000001",
+    "icon": null,
+    "name": "Example Server",
+    "premium": true,
+    "allow_join": false,
+    "leaderboard_url": "https://mee6.gg/example",
+    "invite_leaderboard": true,
+    "commands_prefix": "!",
+    "application_commands_enabled": true
+  },
+  "xp_rate": 1.0,
+  "xp_per_message": [15, 25],
+  "players": [
+    {
+      "avatar": null,
+      "discriminator": "0",
+      "guild_id": "600000000000000001",
+      "id": "200000000000000101",
+      "message_count": 99558,
+      "monetize_xp_boost": 0,
+      "username": "ana",
+      "xp": 355,
+      "is_monetize_subscriber": false,
+      "detailed_xp": [100, 155, 355],
+      "level": 2
+    },
+    {
+      "avatar": null,
+      "discriminator": "0",
+      "guild_id": "600000000000000001",
+      "id": "200000000000000102",
+      "message_count": 12,
+      "monetize_xp_boost": 0,
+      "username": "ben",
+      "xp": 40,
+      "is_monetize_subscriber": false,
+      "detailed_xp": [40, 100, 40],
+      "level": 0
+    },
+    {
+      "avatar": null,
+      "discriminator": "0",
+      "guild_id": "600000000000000001",
+      "id": "not-a-discord-id",
+      "message_count": 1,
+      "monetize_xp_boost": 0,
+      "username": "broken",
+      "xp": 0,
+      "is_monetize_subscriber": false,
+      "detailed_xp": [0, 100, 0],
+      "level": 0
+    }
+  ]
+}

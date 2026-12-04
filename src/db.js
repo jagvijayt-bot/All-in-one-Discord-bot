@@ -36,6 +36,13 @@ db.exec(`
     PRIMARY KEY (guild_id, user_id)
   );
 
+  CREATE TABLE IF NOT EXISTS voice_time (
+    guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    minutes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+  );
+
   CREATE TABLE IF NOT EXISTS giveaways (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id TEXT NOT NULL,
@@ -113,6 +120,21 @@ db.exec(`
     guild_id TEXT NOT NULL,
     content TEXT NOT NULL,
     message_id TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS temp_roles (
+    guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    role_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, user_id, role_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS event_posts (
+    event_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (event_id, kind)
   );
 
   CREATE TABLE IF NOT EXISTS sessions (
@@ -194,6 +216,39 @@ db.exec(`
     live INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS invite_joins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    inviter_id TEXT NOT NULL,
+    code TEXT,
+    joined_at INTEGER NOT NULL,
+    fake INTEGER NOT NULL DEFAULT 0,
+    left_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_invite_joins_guild_inviter ON invite_joins (guild_id, inviter_id);
+  CREATE INDEX IF NOT EXISTS idx_invite_joins_guild_member ON invite_joins (guild_id, member_id, id DESC);
+
+  CREATE TABLE IF NOT EXISTS counting (
+    guild_id TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0,
+    high_score INTEGER NOT NULL DEFAULT 0,
+    last_user_id TEXT,
+    last_message_id TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS analytics_daily (
+    guild_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    joins INTEGER NOT NULL DEFAULT 0,
+    leaves INTEGER NOT NULL DEFAULT 0,
+    messages INTEGER NOT NULL DEFAULT 0,
+    voice_minutes INTEGER NOT NULL DEFAULT 0,
+    commands INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, day)
+  );
+  CREATE INDEX IF NOT EXISTS idx_analytics_daily_day ON analytics_daily (day);
 `);
 
 // Additive migrations for existing melon.db files upgraded from earlier versions.

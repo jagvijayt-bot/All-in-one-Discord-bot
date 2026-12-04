@@ -18,6 +18,8 @@ if (major < 22 || (major === 22 && minor < 13)) {
   process.exit(1);
 }
 
+// Blank variables (Pterodactyl passes every Startup field, even empty ones) would block .env values.
+for (const [key, value] of Object.entries(process.env)) if (value === '') delete process.env[key];
 if (existsSync('.env')) process.loadEnvFile('.env');
 
 if (!process.env.DISCORD_TOKEN && !process.env.MELON_WORKER_SCRIPT) {

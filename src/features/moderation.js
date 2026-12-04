@@ -381,7 +381,7 @@ function lockCommand(name, locking) {
   };
 }
 
-function checkRole(interaction, role) {
+export function checkRole(interaction, role) {
   const me = interaction.guild.members.me;
   if (role.managed || role.id === interaction.guildId) throw new UserError(`${role} is managed by Discord or an integration and can't be assigned.`);
   if (me.roles.highest.comparePositionTo(role) <= 0) throw new UserError(`My highest role needs to be above ${role}.`);

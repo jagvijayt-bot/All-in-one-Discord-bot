@@ -1,0 +1,29 @@
+# Start the bot:                docker compose up -d
+# With music (Lavalink) too:    docker compose --profile music up -d
+# See the console:              docker compose logs -f bot
+# Update:                       git pull && docker compose up -d --build
+#
+# The bot reads .env (copy .env.example). For music, set LAVALINK_HOST=lavalink in .env.
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    volumes:
+      - data:/app/data
+
+  lavalink:
+    image: ghcr.io/lavalink-devs/lavalink:4
+    profiles: [music]
+    restart: unless-stopped
+    environment:
+      _JAVA_OPTIONS: -Xmx512m
+    volumes:
+      - ./lavalink/application.yml:/opt/Lavalink/application.yml:ro
+
+volumes:
+  data:

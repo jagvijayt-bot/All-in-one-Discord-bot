@@ -5,7 +5,7 @@ import { PermissionFlagsBits as P, PermissionsBitField } from 'discord.js';
 export const INVITE_PERMISSIONS = new PermissionsBitField([
   P.ViewChannel, P.SendMessages, P.SendMessagesInThreads, P.CreatePublicThreads, P.EmbedLinks, P.AttachFiles,
   P.ReadMessageHistory, P.AddReactions, P.UseExternalEmojis, P.ManageMessages, P.ManageChannels, P.ManageRoles,
-  P.ManageGuildExpressions, P.KickMembers, P.BanMembers, P.ModerateMembers, P.ViewAuditLog, P.Connect, P.Speak,
+  P.ManageGuild, P.ManageGuildExpressions, P.KickMembers, P.BanMembers, P.ModerateMembers, P.ViewAuditLog, P.Connect, P.Speak,
   P.MoveMembers,
 ]).bitfield;
 
@@ -27,6 +27,57 @@ export const dashboardUrl = (path = '') =>
 
 // The dashboard's port: PORT, else Pterodactyl's SERVER_PORT, else 3000.
 export const dashboardPort = () => Number(process.env.PORT || process.env.SERVER_PORT || 3000);
+
+// Permissions a role the bot hands out (role menus, join roles, level rewards) may never carry,
+// since anyone who clicks the menu, joins or levels up would get them.
+const DANGEROUS = [
+  ['Administrator', P.Administrator], ['Manage Server', P.ManageGuild], ['Manage Roles', P.ManageRoles],
+  ['Manage Channels', P.ManageChannels], ['Manage Webhooks', P.ManageWebhooks], ['Ban Members', P.BanMembers],
+  ['Kick Members', P.KickMembers], ['Timeout Members', P.ModerateMembers],
+];
+
+// Why the bot must not hand out `role`, or null when it may. With `member` (the person setting it
+// up), roles at or above their own highest role are refused too, unless they own the server.
+export function givenRoleProblem(role, member = null) {
+  const perm = DANGEROUS.find(([, flag]) => role.permissions.has(flag));
+  if (perm) return `The ${role.name} role has the ${perm[0]} permission, so the bot won't hand it out. Remove that permission from the role first.`;
+  if (member && member.id !== role.guild.ownerId && member.roles.highest.comparePositionTo(role) <= 0) {
+    return `You can only hand out roles below your own highest role, and ${role.name} isn't.`;
+  }
+  return null;
+}
+
+// For each feature that hands out roles and is present in a (partial) settings object: `who`, the
+// part that decides who gets which role, and `roles`, the role IDs handed out.
+export function roleGrants(s) {
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const ids = (value) => list(value).filter((id) => typeof id === 'string');
+  const out = {};
+  if (s?.welcome?.autoroles !== undefined) out.autoroles = { who: ids(s.welcome.autoroles), roles: ids(s.welcome.autoroles) };
+  if (s?.welcome?.botRoles !== undefined) out.botRoles = { who: ids(s.welcome.botRoles), roles: ids(s.welcome.botRoles) };
+  if (s?.leveling?.rewards !== undefined) {
+    const rewards = list(s.leveling.rewards);
+    out.rewards = { who: rewards.map((r) => [r?.level, r?.role]), roles: ids(rewards.map((r) => r?.role)) };
+  }
+  if (s?.invites?.rewards !== undefined) {
+    const rewards = list(s.invites.rewards);
+    out.inviteRewards = { who: rewards.map((r) => [r?.invites, r?.role]), roles: ids(rewards.map((r) => r?.role)) };
+  }
+  if (s?.rolemenus?.menus !== undefined) {
+    const menus = list(s.rolemenus.menus);
+    const roles = (m) => list(m?.roles).map((r) => r?.role);
+    out.menus = { who: menus.map((m) => [m?.requiredRole ?? null, Boolean(m?.single), roles(m)]), roles: ids(menus.flatMap(roles)) };
+  }
+  if (s?.workflows?.items !== undefined) {
+    const items = list(s.workflows.items);
+    const roleActions = (w) => list(w?.actions).filter((a) => a?.type === 'addRole' || a?.type === 'removeRole');
+    out.workflows = {
+      who: items.map((w) => [w?.enabled, w?.trigger, w?.conditions, roleActions(w).map((a) => [a?.type, a?.role])]),
+      roles: ids(items.flatMap((w) => roleActions(w).map((a) => a?.role))),
+    };
+  }
+  return out;
+}
 
 // Reason stored in the Discord audit log, naming the moderator who used the command.
 export const auditReason = (user, reason) => `${user.username}: ${reason || 'No reason given'}`.slice(0, 512);

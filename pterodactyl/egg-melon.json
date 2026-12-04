@@ -1,0 +1,143 @@
+{
+    "_comment": "Pterodactyl egg for Melon. Import it under Admin > Nests > Import Egg.",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-04T00:00:00+00:00",
+    "name": "Melon Discord Bot",
+    "author": "melondev.shop",
+    "description": "Melon: an open-source all-in-one Discord bot with moderation, music, leveling, tickets and a web dashboard. Fill in the Startup page, start the server, and read the console. https://github.com/jagvijayt-bot/All-in-one-Discord-bot",
+    "features": null,
+    "docker_images": {
+        "Node.js 22": "ghcr.io/parkervcp/yolks:nodejs_22",
+        "Node.js 24": "ghcr.io/parkervcp/yolks:nodejs_24"
+    },
+    "file_denylist": [],
+    "startup": "if [[ -f package.json ]]; then npm install --omit=dev --no-audit --no-fund; fi; node index.js",
+    "config": {
+        "files": "{}",
+        "startup": "{\"done\":\"[bot] Logged in as\"}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# Installs Melon from GitHub. Your .env file and data folder are kept when you reinstall.\napt-get update -y && apt-get install -y git ca-certificates\nrm -rf /tmp/melon\ngit clone --branch \"${GIT_BRANCH:-main}\" https://github.com/jagvijayt-bot/All-in-one-Discord-bot.git /tmp/melon\ncp -a /tmp/melon/. /mnt/server/\ncd /mnt/server\nnpm install --omit=dev --no-audit --no-fund\necho \"Melon is installed. Fill in the Startup page, then start the server.\"",
+            "container": "node:22-bookworm-slim",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Bot token",
+            "description": "Developer Portal > your application > Bot > Reset Token. Never share it.",
+            "env_variable": "DISCORD_TOKEN",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Allowed servers",
+            "description": "Server IDs the bot may be in, separated by commas. It leaves any other server. Empty: anyone with the invite link can add it.",
+            "env_variable": "ALLOWED_GUILDS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:2000",
+            "field_type": "text"
+        },
+        {
+            "name": "Client secret",
+            "description": "For the dashboard login: Developer Portal > OAuth2 > Client Secret. Empty: no dashboard.",
+            "env_variable": "DISCORD_CLIENT_SECRET",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Dashboard address",
+            "description": "http:// plus this server's address and port from the console page, like http://123.45.67.89:25565, or https://your.domain with a Cloudflare Tunnel. Empty: no dashboard.",
+            "env_variable": "DASHBOARD_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Cloudflare Tunnel token",
+            "description": "Optional, recommended: gives the dashboard https:// on your own domain and hides this server's IP. No panel admin needed. With it, set the dashboard address to https://your.domain. See the README section \"HTTPS with Cloudflare Tunnel\".",
+            "env_variable": "CLOUDFLARE_TUNNEL_TOKEN",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:400",
+            "field_type": "text"
+        },
+        {
+            "name": "Extra owners",
+            "description": "User IDs of extra bot owners, separated by commas. The application owner is always an owner.",
+            "env_variable": "OWNER_IDS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:500",
+            "field_type": "text"
+        },
+        {
+            "name": "Lavalink host",
+            "description": "For music: the address of your Lavalink v4 server. Empty: music is off.",
+            "env_variable": "LAVALINK_HOST",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Lavalink port",
+            "description": "Lavalink port.",
+            "env_variable": "LAVALINK_PORT",
+            "default_value": "2333",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|integer|between:1,65535",
+            "field_type": "text"
+        },
+        {
+            "name": "Lavalink password",
+            "description": "Lavalink password.",
+            "env_variable": "LAVALINK_PASSWORD",
+            "default_value": "youshallnotpass",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Lavalink HTTPS",
+            "description": "true only if the Lavalink server uses HTTPS.",
+            "env_variable": "LAVALINK_SECURE",
+            "default_value": "false",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "Git branch",
+            "description": "The branch installed from GitHub. Used when installing or reinstalling.",
+            "env_variable": "GIT_BRANCH",
+            "default_value": "main",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:100",
+            "field_type": "text"
+        }
+    ]
+}

@@ -8,6 +8,15 @@ import { auditPage, embedsPage, exportImportGroup } from '/pages/phase2.js';
 import { customCommandsPage, schedulesPage, starboardPage } from '/pages/phase4.js';
 import { alertsPage, minecraftPage } from '/pages/phase5.js';
 import { ticketsPage } from '/pages/tickets-v2.js';
+import { autothreadsPage, eventsPage } from '/pages/community.js';
+import { countingPage, statsPage } from '/pages/counting.js';
+import { invitesPage } from '/pages/invites.js';
+import { permissionsPage } from '/pages/permissions.js';
+import { setupWizard } from '/pages/wizard.js';
+import { importPage } from '/pages/import.js';
+import { workflowsPage } from '/pages/workflows.js';
+import { insightsPage } from '/pages/insights.js';
+import { staffPage } from '/pages/staff.js';
 
 export const GROUPS = ['Server', 'Safety', 'Community', 'Tools'];
 
@@ -16,6 +25,7 @@ export const MODULE_INFO = {
   automod: ['shield-alert', 'Removes invites, links, banned words, mass mentions, caps and spam.'],
   logging: ['scroll-text', 'Posts deleted and edited messages, joins, leaves, role changes and bans to a channel.'],
   welcome: ['hand', 'Greets new members, gives join roles and says goodbye.'],
+  invites: ['user-plus', 'Tracks who invited each new member, counts leaves and fake accounts, and hands out reward roles.'],
   leveling: ['chevrons-up', 'Members earn XP by chatting and unlock reward roles.'],
   music: ['music', 'Plays music in voice channels. Needs a Lavalink server.'],
   tickets: ['ticket', 'Multi-category support tickets with intake forms, claim controls, ratings and transcripts.'],
@@ -25,12 +35,18 @@ export const MODULE_INFO = {
   rolemenus: ['mouse-pointer-click', 'Messages with buttons that give and remove roles.'],
   suggestions: ['lightbulb', 'Members post ideas with /suggest and vote on them.'],
   stickies: ['pin', 'Keeps a message at the bottom of a channel. Set one with /sticky create.'],
+  autothreads: ['messages-square', 'Every message in chosen channels gets its own thread.'],
+  events: ['calendar', 'Posts when Discord events are created, about to start, and starting.'],
+  workflows: ['zap', 'When something happens, check conditions, then post, reply, DM or change a role.'],
+  counting: ['hash', 'Count up one number at a time with reactions, high scores and edit/delete notices.'],
+  stats: ['chart-column', 'Locked voice channels in a Server stats category showing live server counts.'],
   starboard: ['star', 'Highlights popular messages when they reach a reaction threshold.'],
   schedules: ['calendar-clock', 'Posts one-off or recurring announcements in any channel on a schedule.'],
   customcommands: ['code', 'Server-specific slash commands configured right from the dashboard.'],
   minecraft: ['gamepad-2', 'Live auto-updating Java and Bedrock server status embeds plus /mc lookup.'],
   alerts: ['radio', 'Automatic YouTube upload and Twitch live notifications.'],
   fun: ['dices', '8ball, coinflip, roll, rock paper scissors and choose.'],
+  games: ['gamepad-2', 'Members challenge each other to tic-tac-toe or Connect four and play on the message.'],
 };
 
 const TONES = [
@@ -235,12 +251,14 @@ const overview = {
     const { guild, stats, botPermissions: p, settings } = ctx.data;
     const perms = [
       [p.moderate, 'Ban, kick and time out members', 'For moderation commands and automod timeouts.'],
-      [p.manageRoles, 'Manage roles', 'For join roles, level rewards and role menus.'],
+      [p.manageRoles, 'Manage roles', 'For join roles, level rewards, invite rewards and role menus.'],
+      [p.manageGuild, 'Manage server', 'For tracking which invite each new member used.'],
       [p.manageChannels, 'Manage channels', 'For tickets, temporary voice rooms, /lock and /slowmode.'],
       [p.manageExpressions, 'Manage expressions', 'For the emoji pack and /emoji add.'],
     ];
     const missing = perms.filter(([has]) => !has).length;
     return [
+      setupWizard(ctx),
       h('dl', { class: 'facts' },
         fact('Members', number(guild.memberCount)),
         fact('Cases', number(stats.cases)),
@@ -253,12 +271,15 @@ const overview = {
             h('span', { class: has ? 'check-ok' : 'check-missing' }, icon(has ? 'check' : 'triangle-alert')),
             h('div', null, h('p', { class: 'check-name' }, name, h('span', { class: 'check-state' }, has ? 'Allowed' : 'Missing')), h('p', { class: 'field-hint' }, why))))),
         group('Modules', null, h('ul', { class: 'module-list' }, Object.entries(ctx.me.modules).map(([key, m]) => {
-          const on = settings.modules[key];
-          return h('li', null, h('a', { class: 'module-link', href: ctx.href(SECTION_KEYS.has(key) ? key : 'modules') },
-            icon(MODULE_INFO[key][0]), h('span', null, m.label), h('span', { class: `state ${on ? 'state-on' : 'state-off'}` }, on ? 'On' : 'Off')));
+          const on = ctx.get(`modules.${key}`);
+          const target = SECTION_KEYS.has(key) ? key : 'modules';
+          const content = [icon(MODULE_INFO[key][0]), h('span', null, m.label), h('span', { class: `state ${on ? 'state-on' : 'state-off'}` }, on ? 'On' : 'Off')];
+          return h('li', null, ctx.canView(target)
+            ? h('a', { class: 'module-link', href: ctx.href(target) }, ...content)
+            : h('span', { class: 'module-link module-link-static' }, ...content));
         })))),
-      exportImportGroup(ctx),
-      loader(ctx, 'Latest cases', null, async () => {
+      ctx.isManager && exportImportGroup(ctx),
+      ctx.canView('moderation') && loader(ctx, 'Latest cases', null, async () => {
         const cases = await ctx.fetch('/cases');
         return h('div', null, casesTable(cases.slice(0, 8)), cases.length > 8 && h('p', { class: 'more-link' }, h('a', { href: ctx.href('moderation') }, `All ${cases.length} recent cases`)));
       }),
@@ -292,7 +313,7 @@ const modules = {
       h('span', { class: 'module-icon' }, icon(MODULE_INFO[key][0])),
       h('div', { class: 'field-text' }, h('label', { class: 'field-label', for: id }, m.label), h('p', { class: 'field-hint', id: `${id}-hint` }, MODULE_INFO[key][1])),
       h('div', { class: 'field-control field-inline' },
-        SECTION_KEYS.has(key) && h('a', { class: 'btn btn-ghost btn-small', href: ctx.href(key) }, 'Settings'),
+        SECTION_KEYS.has(key) && ctx.canView(key) && h('a', { class: 'btn btn-ghost btn-small', href: ctx.href(key) }, 'Settings'),
         h('input', { type: 'checkbox', role: 'switch', class: 'switch', id, checked: ctx.get(path), 'aria-describedby': `${id}-hint`, onchange: (e) => ctx.set(path, e.target.checked) })));
   })),
 };
@@ -317,11 +338,12 @@ const moderation = {
 
 const automod = {
   key: 'automod', module: 'automod', label: 'Automod', icon: 'shield-alert', group: 'Safety',
-  intro: 'Deletes rule-breaking messages as they are sent or edited. Members with Manage Messages are never checked.',
+  intro: 'Deletes rule-breaking messages as they are sent or edited. Members with Manage Messages are only checked for scam links.',
   form(ctx) {
     const a = ctx.get('automod');
     return [moduleOff(ctx, 'automod'),
       group('Filters', null,
+        toggle(ctx, 'automod.scamLinks', 'Scam links', 'Delete links to known phishing sites, like fake Nitro or Steam gifts. Uses a public list that updates every 6 hours. Applies to everyone, staff too, because scams come from hacked accounts.'),
         toggle(ctx, 'automod.invites', 'Server invites', 'Delete discord.gg invite links.'),
         toggle(ctx, 'automod.links', 'Links', 'Delete messages with links.', { refresh: true }),
         a.links && words(ctx, 'automod.allowedDomains', 'Allowed sites', 'One domain per line. Subdomains are allowed too, so github.com also allows docs.github.com.', { placeholder: 'youtube.com\ngithub.com', rows: 3 }),
@@ -389,6 +411,7 @@ const logging = {
 };
 
 const MEMBER_TOKENS = ['user', 'user.name', 'user.tag', 'server', 'count'];
+const WELCOME_TOKENS = [...MEMBER_TOKENS, 'inviter', 'invites'];
 
 const welcome = {
   key: 'welcome', module: 'welcome', label: 'Welcome', icon: 'hand', group: 'Community',
@@ -409,13 +432,13 @@ const welcome = {
     return [moduleOff(ctx, 'welcome'),
       group('Welcome message', null,
         select(ctx, 'welcome.channel', 'Channel', null, channelOptions(ctx.data), { none: 'Off' }),
-        text(ctx, 'welcome.message', 'Message', 'Placeholders are filled in for each member.', { multiline: true, max: 2000, tokens: MEMBER_TOKENS }),
+        text(ctx, 'welcome.message', 'Message', 'Placeholders are filled in for each member. {inviter} (display name, no ping) and {invites} require the Invite tracker module.', { multiline: true, max: 2000, tokens: WELCOME_TOKENS }),
         toggle(ctx, 'welcome.embed', 'Send as an embed', "Shows the member's avatar. Welcome and goodbye messages both use this."),
         toggle(ctx, 'welcome.card', 'Attach a welcome image card', "Renders a PNG banner styled in this server's theme colors.", { refresh: true }),
         w.card && segmented(ctx, 'welcome.cardStyle', 'Card style', null, [['accent', 'Accent'], ['minimal', 'Minimal'], ['pixel', 'Pixel']], { refresh: true }),
-        w.card && text(ctx, 'welcome.cardTitle', 'Card title', null, { max: 80, tokens: MEMBER_TOKENS }),
-        w.card && text(ctx, 'welcome.cardSubtitle', 'Card subtitle', null, { max: 120, tokens: MEMBER_TOKENS }),
-        text(ctx, 'welcome.dm', 'Private message', 'Sent to new members in their DMs. Leave empty to send none.', { multiline: true, max: 2000, tokens: MEMBER_TOKENS, placeholder: 'Read #rules to get started!' }),
+        w.card && text(ctx, 'welcome.cardTitle', 'Card title', null, { max: 80, tokens: WELCOME_TOKENS }),
+        w.card && text(ctx, 'welcome.cardSubtitle', 'Card subtitle', null, { max: 120, tokens: WELCOME_TOKENS }),
+        text(ctx, 'welcome.dm', 'Private message', 'Sent to new members in their DMs. Leave empty to send none.', { multiline: true, max: 2000, tokens: WELCOME_TOKENS, placeholder: 'Read #rules to get started!' }),
         h('div', { class: 'field field-stacked' }, h('div', { class: 'action-row' },
           button('Send a test', { icon: 'message-square', disabled: Boolean(blocked), onclick: test }),
           h('p', { class: 'field-hint' }, blocked ?? 'Posts the welcome message for you in the welcome channel.')))),
@@ -477,7 +500,7 @@ const welcome = {
 
 const leveling = {
   key: 'leveling', module: 'leveling', label: 'Leveling', icon: 'chevrons-up', group: 'Community',
-  intro: 'Members earn XP for chatting. /rank shows progress and /leaderboard the top members.',
+  intro: 'Members earn XP for chatting and for time in voice. /rank shows progress and /leaderboard the top members.',
   form(ctx) {
     const l = ctx.get('leveling');
     const roles = roleOptions(ctx.data, { assignable: true });
@@ -493,6 +516,9 @@ const leveling = {
         count(ctx, 'leveling.cooldown', 'Cooldown', 'Messages sent sooner than this after the last rewarded one give no XP.', { min: 0, max: 3600, unit: 'seconds' }),
         multi(ctx, 'leveling.ignoredChannels', 'No XP in these channels', null, channelOptions(ctx.data, ['text', 'announcement', 'forum', 'voice'])),
         multi(ctx, 'leveling.ignoredRoles', 'No XP for these roles', null, roleOptions(ctx.data))),
+      group('Voice XP', 'Members earn XP for the time they spend in a voice channel with someone else.',
+        toggle(ctx, 'leveling.voiceXp', 'Earn XP in voice', 'Self-muted members still earn. Deafened members, bots, the AFK channel and anyone alone in a channel do not.', { refresh: true }),
+        l.voiceXp && count(ctx, 'leveling.voiceXpAmount', 'XP per minute', 'Given for each minute in voice. Level-ups use the same message and reward roles.', { min: 1, max: 100 })),
       group('Reward roles', 'Roles given when a member reaches a level.',
         l.rewards.map((r, i) => h('div', { class: 'item item-reward' },
           count(ctx, `leveling.rewards.${i}.level`, 'Level', null, { min: 1, max: 1000, compact: true }),
@@ -529,7 +555,7 @@ const leveling = {
 
 const rolemenus = {
   key: 'rolemenus', module: 'rolemenus', label: 'Role menus', icon: 'mouse-pointer-click', group: 'Community',
-  intro: 'Messages with buttons. Clicking a button gives the role, clicking again takes it away.',
+  intro: 'Messages with buttons or a dropdown. Picking a role gives it, picking it again takes it away. Members get a private reply.',
   form(ctx) {
     const menus = ctx.get('rolemenus.menus');
     const roles = roleOptions(ctx.data, { assignable: true });
@@ -544,6 +570,18 @@ const rolemenus = {
         ctx.refresh();
       }
     };
+    const addColors = async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const res = await ctx.post('/rolemenus/colors', {});
+        ctx.applySaved(res.settings);
+        ctx.toast('Created 10 color roles and a color menu. Pick a channel and post it.', 'success');
+        location.reload(); // the new roles need a fresh role list
+      } catch (error) {
+        ctx.toast(error.message, 'error');
+        ctx.refresh();
+      }
+    };
     return [moduleOff(ctx, 'rolemenus'),
       ...menus.map((menu, i) => {
         const base = `rolemenus.menus.${i}`;
@@ -552,29 +590,39 @@ const rolemenus = {
           select(ctx, `${base}.channel`, 'Channel', null, channelOptions(ctx.data)),
           text(ctx, `${base}.title`, 'Title', null, { max: 256, required: true }),
           text(ctx, `${base}.description`, 'Description', null, { multiline: true, rows: 2, max: 2000 }),
+          segmented(ctx, `${base}.style`, 'Shown as', null, [['buttons', 'Buttons'], ['dropdown', 'Dropdown']], { refresh: true }),
+          toggle(ctx, `${base}.single`, 'One role at a time', 'Picking a role takes the menu\'s other roles away. Good for name colors.', { refresh: true }),
+          select(ctx, `${base}.requiredRole`, 'Who can use it', 'For example your server booster role, to make colors a booster perk.', roleOptions(ctx.data), { none: 'Everyone' }),
           menu.roles.map((r, j) => h('div', { class: 'item item-role' },
-            select(ctx, `${base}.roles.${j}.role`, `Button ${j + 1} role`, null, roles, { none: 'Pick a role', compact: true, refresh: true }),
+            select(ctx, `${base}.roles.${j}.role`, `${menu.style === 'dropdown' ? 'Option' : 'Button'} ${j + 1} role`, null, roles, { none: 'Pick a role', compact: true, refresh: true }),
             text(ctx, `${base}.roles.${j}.label`, 'Label', null, { max: 80, placeholder: ctx.role(r.role) ?? 'Role name', compact: true }),
             emojiButton(ctx, `${base}.roles.${j}.emoji`),
             button(null, { kind: 'ghost', icon: 'trash-2', aria: `Remove button ${j + 1}`, onclick: () => ctx.set(`${base}.roles`, menu.roles.filter((_, k) => k !== j), { refresh: true }) }))),
           h('div', { class: 'field field-stacked' }, h('div', { class: 'action-row' },
-            button('Add a button', { icon: 'plus', disabled: menu.roles.length >= 25, onclick: () => ctx.set(`${base}.roles`, [...menu.roles, { role: null, label: '', emoji: '' }], { refresh: true, focus: fid(`${base}.roles.${menu.roles.length}.role`) }) }),
+            button(menu.style === 'dropdown' ? 'Add an option' : 'Add a button', { icon: 'plus', disabled: menu.roles.length >= 25, onclick: () => ctx.set(`${base}.roles`, [...menu.roles, { role: null, label: '', emoji: '' }], { refresh: true, focus: fid(`${base}.roles.${menu.roles.length}.role`) }) }),
             button(menu.messageId ? 'Update the message' : 'Post the menu', { kind: 'primary', icon: 'upload', disabled: Boolean(blocked), onclick: (e) => publish(i, e) }),
             button('Delete menu', { kind: 'ghost', icon: 'trash-2', onclick: () => ctx.set('rolemenus.menus', menus.filter((_, k) => k !== i), { refresh: true }) }),
             blocked && h('p', { class: 'field-hint' }, blocked))));
       }),
-      h('div', { class: 'action-row' }, button('New role menu', { icon: 'plus', disabled: menus.length >= 20, onclick: () => ctx.set('rolemenus.menus', [...menus, { channel: null, title: 'Pick your roles', description: 'Click a button to add or remove a role.', messageId: null, roles: [] }], { refresh: true }) }),
-        menus.length === 0 && h('p', { class: 'field-hint' }, 'No role menus yet.')),
+      h('div', { class: 'action-row' }, button('New role menu', { icon: 'plus', disabled: menus.length >= 20, onclick: () => ctx.set('rolemenus.menus', [...menus, { channel: null, title: 'Pick your roles', description: 'Click a button to add or remove a role.', messageId: null, style: 'buttons', single: false, requiredRole: null, roles: [] }], { refresh: true }) }),
+        button('Add a color menu', { icon: 'palette', disabled: menus.length >= 20 || ctx.dirty(), onclick: (e) => addColors(e) }),
+        ctx.dirty() ? h('p', { class: 'field-hint' }, 'Save your changes before adding a color menu.') : menus.length === 0 && h('p', { class: 'field-hint' }, 'No role menus yet. A color menu creates 10 color roles and a dropdown to pick one.')),
     ];
   },
   preview(ctx) {
     const menus = ctx.get('rolemenus.menus');
     if (!menus.length) return dcEmpty('mouse-pointer-click', 'Create a menu to see it here.');
-    return menus.slice(0, 3).map((menu) => bot(ctx, {
-      where: where(ctx, menu.channel, 'No channel picked'),
-      embeds: [{ color: ctx.color('primary'), title: menu.title, text: menu.description }],
-      buttons: menu.roles.filter((r) => r.role).map((r) => ({ label: r.label || ctx.role(r.role) || 'Role', emoji: r.emoji })),
-    }));
+    return menus.slice(0, 3).map((menu) => {
+      const picks = menu.roles.filter((r) => r.role).map((r) => ({ label: r.label || ctx.role(r.role) || 'Role', emoji: r.emoji }));
+      const dropdown = menu.style === 'dropdown';
+      return bot(ctx, {
+        where: where(ctx, menu.channel, 'No channel picked'),
+        embeds: [{ color: ctx.color('primary'), title: menu.title, text: menu.description }],
+        buttons: dropdown ? [] : picks,
+        select: dropdown ? { placeholder: menu.single ? 'Pick one…' : 'Pick roles…', options: picks } : null,
+        footnote: [menu.single && 'One at a time', menu.requiredRole && `Only for @${ctx.role(menu.requiredRole) ?? 'deleted-role'}`].filter(Boolean).join(' · ') || null,
+      });
+    });
   },
 };
 
@@ -679,10 +727,11 @@ const tempvoice = {
 };
 
 export const SECTIONS = [
-  overview, appearance, modules, auditPage,
+  overview, insightsPage, appearance, modules, auditPage, staffPage,
   moderation, automod, logging,
-  welcome, leveling, starboardPage, rolemenus, suggestions, autoresponder, customCommandsPage, alertsPage,
-  embedsPage, schedulesPage, minecraftPage, music, ticketsPage, tempvoice,
+  welcome, invitesPage, leveling, starboardPage, rolemenus, suggestions, autoresponder, autothreadsPage, eventsPage, countingPage, customCommandsPage, alertsPage,
+  embedsPage, schedulesPage, minecraftPage, music, ticketsPage, tempvoice, statsPage,
+  permissionsPage, workflowsPage, importPage,
 ];
 export const SECTION_KEYS = new Set(SECTIONS.map((s) => s.key));
 
@@ -982,6 +1031,7 @@ export const BOT_PAGE = {
   intro: 'Branding, status, colors, emojis, auto-updates and health for the whole bot. Servers can still pick their own colors and emojis on their Appearance page.',
   anchors: [
     ['branding', 'Branding'],
+    ['dashboard', 'Dashboard'],
     ['status', 'Status'],
     ['colors', 'Colors'],
     ['emojis', 'Emojis'],
@@ -1007,6 +1057,16 @@ export const BOT_PAGE = {
         text(ctx, 'brand.footer', 'Footer', 'The small line under /help and ticket panels.', { max: 100, placeholder: cfg.brand.footer }),
         text(ctx, 'brand.website', 'Website', null, { type: 'url', max: 200, pattern: 'https?://.+', placeholder: cfg.brand.website || 'https://' }),
         text(ctx, 'brand.support', 'Support server', 'An invite link, shown as a button under /help.', { type: 'url', max: 200, pattern: 'https?://.+', placeholder: cfg.brand.support || 'https://discord.gg/' }))),
+      withId('dashboard', group('Dashboard', 'How this dashboard looks to everyone who signs in. Empty fields keep the defaults.',
+        text(ctx, 'dashboard.name', 'Dashboard name', 'Shown in the browser tab and the side panel. Empty uses the bot name.', { max: 32, placeholder: cfg.brand.name }),
+        text(ctx, 'dashboard.logo', 'Logo link', 'An image on cdn.discordapp.com, like a server icon link. Other hosts are refused because the dashboard only loads images from Discord.', { max: 300, type: 'url', pattern: 'https://cdn\\.discordapp\\.com/.+', placeholder: 'https://cdn.discordapp.com/icons/…' }),
+        color(ctx, 'dashboard.accent', 'Accent color', 'The main button color. Empty uses the Melon green.', ctx.botData.config.colors.primary),
+        h('div', { class: 'field field-stacked' },
+          h('div', { class: 'field-text' },
+            h('label', { class: 'field-label', for: ctx.label('dashboard.css', 'Custom CSS') }, 'Custom CSS'),
+            h('p', { class: 'field-hint' }, 'Extra CSS for the dashboard, up to 20 KB. It is served from /custom.css. @import and images from other sites are removed.')),
+          h('div', { class: 'field-control' },
+            h('textarea', { class: 'input mono', id: fid('dashboard.css'), rows: 10, maxlength: 20000, spellcheck: 'false', placeholder: '.savebar { --accent: #8fd14f; }', value: ctx.get('dashboard.css'), oninput: (e) => ctx.set('dashboard.css', e.target.value) }))))),
       withId('status', group('Status', 'What members see under the bot\'s name. Changes apply as soon as you save.',
         select(ctx, 'presence.status', 'Online status', null, Object.entries(PRESENCE).map(([value, [label]]) => ({ value, label })), { none: `From config.js (${PRESENCE[cfg.presence.status]?.[0] ?? cfg.presence.status})`, empty: '' }),
         select(ctx, 'presence.type', 'Activity', null, Object.keys(ACTIVITY).map((value) => ({ value, label: value === 'Custom' ? 'Custom status' : value })), { none: `From config.js (${cfg.presence.type})`, empty: '' }),
