@@ -2,7 +2,7 @@
 
 Made by [melondev.shop](https://melondev.shop).
 
-Melon is an open-source Discord bot with moderation, automod, logging, welcome messages, leveling, music, tickets, giveaways, temporary voice rooms, auto responses, role menus, suggestions and more, all managed from a web dashboard. Change its name, colors, emojis and status in a few lines of config or straight from the dashboard, and run it as your own bot.
+Melon is an open-source Discord bot with moderation, automod, logging, welcome messages, leveling, music, tickets, giveaways, temporary voice rooms, auto responses, role menus, suggestions, sticky messages and more, all managed from a web dashboard. Change its name, colors, emojis and status in a few lines of config or straight from the dashboard, and run it as your own bot.
 
 ## Features
 
@@ -15,31 +15,57 @@ Melon is an open-source Discord bot with moderation, automod, logging, welcome m
 - **Tickets:** a button that opens private support channels, a support team role, and transcripts when tickets close.
 - **Giveaways:** members enter with a button. Fair random winners, with reroll.
 - **Temp voice:** joining a lobby creates a voice room the member can lock, limit, rename and hand over.
+- **Sticky messages:** `/sticky create` keeps a message at the bottom of a channel. The bot posts it again a few seconds after people chat.
 - **Auto responses, role menus, suggestions, reminders, AFK, and small games.**
 - **Emoji pack:** the bot draws its own icon set in your colors and uploads it as custom emojis, either to the bot itself (works in every server) or to one server.
 - **Dashboard:** every setting, with a live preview of the exact messages the bot will send.
 
-There are 48 slash commands in total, listed under [Commands](#commands).
+There are 49 slash commands in total, listed under [Commands](#commands).
 
 ## What you need
 
-- **Node.js 22.13 or newer.**
-- **A Discord application** with a bot. It's free; the steps are below.
+- **Node.js 22.13 or newer**, on your own computer, a VPS, or a Pterodactyl server.
+- **A Discord account**, to create the bot. It's free.
 - **Optional, for music:** a [Lavalink v4](https://lavalink.dev) server. Everything else works without it.
 
 ## Setup
 
-### 1. Create the Discord application
+Every copy of Melon is its own bot. You create the bot in Discord, run this code with your bot's keys, and the dashboard runs inside the same process. It takes about 15 minutes.
 
-1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and click **New Application**. The name and icon you pick here are your bot's name and avatar.
-2. Open **Bot**:
-   - Click **Reset Token** and copy the token. This is `DISCORD_TOKEN`; never share it.
-   - Turn on **Server Members Intent** and **Message Content Intent** under *Privileged Gateway Intents*.
-3. Open **OAuth2**:
-   - Copy the **Client Secret**. This is `DISCORD_CLIENT_SECRET`, used by the dashboard login.
-   - Under **Redirects**, add your dashboard address followed by `/auth/callback`, for example `http://123.45.67.89:25565/auth/callback`.
+### Step 1. Create the bot in Discord
 
-### 2. Install and run
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and click **New Application**. The name and icon you give it are your bot's name and avatar.
+2. Open the **Bot** page:
+   - Click **Reset Token** and copy the token. This is your `DISCORD_TOKEN`. Anyone who has it controls your bot, so never share it.
+   - Under **Privileged Gateway Intents**, turn on **Server Members Intent** and **Message Content Intent**, then click **Save Changes**.
+
+### Step 2. Choose the dashboard address
+
+The dashboard is a website served by the bot. Its address, `DASHBOARD_URL`, is what you type in the browser to open it.
+
+| Where the bot runs | `DASHBOARD_URL` | `PORT` |
+|---|---|---|
+| Your own computer, for testing | `http://localhost:3000` | Leave empty |
+| A Pterodactyl server | `http://` and the address on the server's console page, like `http://123.45.67.89:25565` | Leave empty |
+| A VPS with your own domain | `https://bot.example.com` (see [HTTPS with your own domain](#https-with-your-own-domain)) | Leave empty (3000) |
+
+`localhost` only opens on the computer the bot runs on. On Pterodactyl the address can be a name like `node1.example-host.com:25565`; use it as shown, with `http://` in front.
+
+### Step 3. Connect the dashboard login
+
+1. In the Developer Portal, open the **OAuth2** page.
+2. Under **Client Secret**, click **Reset Secret** and copy it. This is your `DISCORD_CLIENT_SECRET`.
+3. Under **Redirects**, click **Add Redirect**, enter your dashboard address followed by `/auth/callback`, and click **Save Changes**. For the Pterodactyl example above:
+
+   ```text
+   http://123.45.67.89:25565/auth/callback
+   ```
+
+   It has to match exactly: the same `http` or `https`, the same address and the same port.
+
+### Step 4. Get the code and fill in `.env`
+
+On your own computer or a VPS:
 
 ```bash
 git clone https://github.com/jagvijayt-bot/All-in-one-Discord-bot.git
@@ -48,22 +74,83 @@ npm install
 cp .env.example .env
 ```
 
-Fill in `.env` (every line is explained inside it), then start the bot:
+On Pterodactyl, skip this; [step 5](#on-pterodactyl) covers the upload.
+
+Open `.env` and fill in the dashboard part. With the Pterodactyl example it looks like this:
+
+```ini
+DISCORD_TOKEN=the-token-from-step-1
+DISCORD_CLIENT_SECRET=the-secret-from-step-3
+DASHBOARD_URL=http://123.45.67.89:25565
+PORT=
+```
+
+The rest of the file is optional, and each line is explained in it.
+
+### Step 5. Start the bot
+
+#### On your computer or a VPS
 
 ```bash
 npm start
 ```
 
-The bot registers its slash commands on start. Add it to a server with `/invite`, or with the **+** button in the dashboard.
+The bot runs until you close the terminal. On a VPS, keep it running with a process manager such as [pm2](https://pm2.keymetrics.io) or a systemd service.
 
-### 3. Hosting on Pterodactyl
+#### On Pterodactyl
 
-1. Create a server with a **Node.js** egg on Node 22 or newer. The startup command is `node index.js`; the generic egg's default main file is `index.js`.
-2. Upload the files (or set the egg's Git repository to this repo), then start the server once so it runs `npm install`.
-3. Create `.env` in the file manager from `.env.example`. Set `DASHBOARD_URL` to `http://<server IP>:<server port>`, the address and port shown on the server's console page. Leave `PORT` empty: Pterodactyl's `SERVER_PORT` is used automatically.
-4. Add `DASHBOARD_URL/auth/callback` as a redirect in the Developer Portal (step 1.3), then restart.
+1. Create a server with a **Node.js** egg and a Docker image with **Node 22 or newer**. If the egg asks for a main file, enter `index.js`.
+2. Upload the code on the **Files** page (or over SFTP), without the `node_modules` folder. Some eggs can also pull it from this repository's Git address.
+3. On the **Files** page, click **New File**, name it `.env`, paste in the contents of `.env.example`, and fill it in as in step 4. Leave `PORT` empty: the bot uses the server's own port.
+4. Click **Start**. The first start installs the packages, which takes a minute.
 
-For a domain with HTTPS, point a reverse proxy (Nginx, Caddy, Cloudflare Tunnel) at the port and use the `https://` address as `DASHBOARD_URL`.
+### Step 6. Check the console
+
+Before it logs in, the bot asks Discord how your application is set up and prints anything that is missing. A good start looks like this:
+
+```text
+[music] LAVALINK_HOST is not set, so music is off. See README.md to connect a Lavalink server.
+[bot] Logged in as Melon#1234 in 0 servers.
+[bot] Registered 49 slash commands (global).
+[bot] Add the bot to a server: https://discord.com/oauth2/authorize?client_id=...
+[dashboard] Listening on port 25565. Open http://123.45.67.89:25565
+```
+
+A line that starts with `[setup]` tells you what to fix:
+
+| The line says | What to do |
+|---|---|
+| `DISCORD_TOKEN is not valid` | Reset the token on the **Bot** page and paste the new one into `.env`. |
+| `Turn on "Server Members Intent"` (or `"Message Content Intent"`) | On the **Bot** page, turn it on and click **Save Changes**. The link in the line opens that page. |
+| `Dashboard login will fail until you add this exact redirect` | Add the address from the line under **OAuth2 › Redirects** and save. |
+| `DASHBOARD_URL uses port … but the dashboard listens on port …` | Use the port the dashboard listens on in `DASHBOARD_URL`. On Pterodactyl, that is the port on the console page. |
+| `DASHBOARD_URL must be a full address` | Start it with `http://` or `https://`. |
+
+The bot won't start with a bad token or a missing intent; fix it and start again. The dashboard lines are warnings and the bot keeps running. Save `.env` and restart after every change.
+
+`[dashboard] Off.` means `DISCORD_CLIENT_SECRET` or `DASHBOARD_URL` is empty. The `[music]` line is normal until you [set up music](#music-with-lavalink).
+
+### Step 7. Invite the bot and sign in
+
+1. Open the invite link from the console, pick your server and click **Authorize**. The bot asks for the permissions its features use, not Administrator.
+2. In Discord, open **Server Settings › Roles** and drag the bot's role above the roles it should give out or moderate. Discord doesn't let a bot manage roles above its own.
+3. Open your `DASHBOARD_URL` and click **Sign in with Discord**. You see every server where you have **Manage Server**.
+4. Pick your server and set it up: colors and emojis on **Appearance**, which features are on under **Modules**, and the channels for logging, welcome messages, tickets and suggestions on their own pages.
+5. Optional: open **Bot settings › Emoji pack** and click **Install** to give the bot its own icon set in your colors.
+
+Slash commands show up within a minute or two. If they don't, restart Discord (Ctrl+R).
+
+### HTTPS with your own domain
+
+To use a domain, put a reverse proxy in front of the bot. [Caddy](https://caddyserver.com) gets the certificate for you, and this is its whole config:
+
+```text
+bot.example.com {
+    reverse_proxy localhost:3000
+}
+```
+
+Then set `DASHBOARD_URL=https://bot.example.com`, change the redirect in the Developer Portal to `https://bot.example.com/auth/callback`, and restart the bot. Nginx and Cloudflare Tunnel work the same way: send the domain to the bot's port.
 
 ## The dashboard
 
@@ -116,7 +203,7 @@ The line "Built on Melon by melondev.shop" stays in `/botinfo` and the dashboard
 | Tickets | `/ticket panel` `/ticket close` `/ticket add` `/ticket remove` |
 | Giveaways | `/giveaway start` `/giveaway end` `/giveaway reroll` `/giveaway list` |
 | Temp voice | `/voice lock` `/voice unlock` `/voice limit` `/voice rename` `/voice kick` `/voice claim` |
-| Community | `/suggest` |
+| Community | `/suggest` `/sticky create` `/sticky remove` |
 | Fun | `/8ball` `/coinflip` `/roll` `/rps` `/choose` |
 | Emojis | `/emoji add` (copy an emoji from another server or an image) `/emoji pack` |
 
@@ -149,9 +236,10 @@ Moderation commands are only shown to members with the matching permission. A se
 
 | Problem | What to do |
 |---|---|
-| **"Used disallowed intents"** | Turn on both privileged intents (setup step 1.2). |
+| **"Used disallowed intents"** | Turn on both privileged intents ([step 1](#step-1-create-the-bot-in-discord)). |
 | **Commands don't appear** | Restart Discord (Ctrl+R). While testing, set `DEV_GUILD_ID` so commands register in your server instantly. |
-| **"Invalid OAuth2 redirect_uri"** | The redirect in the Developer Portal must be exactly `DASHBOARD_URL` + `/auth/callback`. |
+| **"Invalid OAuth2 redirect_uri"** | The redirect in the Developer Portal must be exactly `DASHBOARD_URL` + `/auth/callback` ([step 3](#step-3-connect-the-dashboard-login)). |
+| **The dashboard page doesn't load** | The port in `DASHBOARD_URL` must be the one in the console's `Listening on port` line. On Pterodactyl, use the address and port from the console page. On a VPS, open that port in the firewall. |
 | **"Music isn't set up"** | Set `LAVALINK_HOST` and check that the Lavalink server is running. |
 | **The dashboard says the bot is missing a permission** | Give the bot's role that permission, and move it above the roles it should manage. |
 

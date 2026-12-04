@@ -20,6 +20,7 @@ export const MODULE_INFO = {
   autoresponder: ['message-square-text', 'Replies automatically when a message matches a trigger.'],
   rolemenus: ['mouse-pointer-click', 'Messages with buttons that give and remove roles.'],
   suggestions: ['lightbulb', 'Members post ideas with /suggest and vote on them.'],
+  stickies: ['pin', 'Keeps a message at the bottom of a channel. Set one with /sticky create.'],
   fun: ['dices', '8ball, coinflip, roll, rock paper scissors and choose.'],
 };
 

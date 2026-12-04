@@ -135,6 +135,7 @@ export const MODULES = {
   autoresponder: { label: 'Auto responses', on: true },
   rolemenus: { label: 'Role menus', on: true },
   suggestions: { label: 'Suggestions', on: true },
+  stickies: { label: 'Sticky messages', on: true },
   fun: { label: 'Fun', on: true },
 };
 

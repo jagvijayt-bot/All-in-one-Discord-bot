@@ -10,7 +10,7 @@ import { sql } from '../db.js';
 import { formatEmoji, importGuildEmojis, installApplicationEmojis, SLOTS } from '../emojis.js';
 import { defaults, getBot, getGuild, guildSchema, MODULES, patchBot, patchGuild, SettingsError } from '../settings.js';
 import { brand, emojiFor, palette } from '../theme.js';
-import { dashboardUrl, inviteUrl, UserError } from '../util.js';
+import { dashboardPort, dashboardUrl, inviteUrl, UserError } from '../util.js';
 import { leaderboard, levelInfo } from '../features/leveling.js';
 import { publishMenu } from '../features/rolemenus.js';
 import { sendWelcome } from '../features/welcome.js';
@@ -375,6 +375,6 @@ export function startDashboard(client) {
   sweep();
   setInterval(sweep, 3_600_000).unref();
 
-  const port = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
+  const port = dashboardPort();
   return app.listen(port, '0.0.0.0', () => console.log(`[dashboard] Listening on port ${port}. Open ${base}`));
 }

@@ -25,6 +25,9 @@ export function inviteUrl(client, guildId) {
 export const dashboardUrl = (path = '') =>
   process.env.DASHBOARD_URL ? `${process.env.DASHBOARD_URL.replace(/\/+$/, '')}${path}` : null;
 
+// The dashboard's port: PORT, else Pterodactyl's SERVER_PORT, else 3000.
+export const dashboardPort = () => Number(process.env.PORT || process.env.SERVER_PORT || 3000);
+
 // Reason stored in the Discord audit log, naming the moderator who used the command.
 export const auditReason = (user, reason) => `${user.username}: ${reason || 'No reason given'}`.slice(0, 512);
 

@@ -150,5 +150,53 @@ await test('emoji pack: every slot has an icon and renders', () => {
   assert.equal(glyphColor('#2ea043'), '#ffffff');
 });
 
+await test('setup check: intents, dashboard redirect and port', async () => {
+  const { setupProblems } = await import('../src/setup.js');
+  const intentsOn = (1 << 15) | (1 << 19); // the "limited" flags bots under 100 servers get
+  const env = { DISCORD_CLIENT_SECRET: 'secret', DASHBOARD_URL: 'http://1.2.3.4:25565/' };
+  const good = { id: '1', flags: intentsOn, redirect_uris: ['http://1.2.3.4:25565/auth/callback'] };
+  assert.deepEqual(setupProblems(good, env, 25565), { fatal: [], problems: [] });
+  assert.equal(setupProblems({ id: '1', flags: 0 }, {}, 3000).fatal.length, 2, 'both privileged intents off');
+  const bad = setupProblems({ ...good, redirect_uris: [] }, env, 3000).problems;
+  assert.ok(bad.some((p) => p.includes('http://1.2.3.4:25565/auth/callback')), 'names the missing redirect');
+  assert.ok(bad.some((p) => p.includes('port 25565')), 'catches a port mismatch');
+  assert.match(setupProblems(good, { ...env, DASHBOARD_URL: 'localhost:3000' }, 3000).problems[0], /full address/);
+  assert.deepEqual(setupProblems(good, {}, 3000).problems, [], 'no dashboard settings is not a problem');
+});
+
+await test('sticky: create, repost only when buried, replace, remove', async () => {
+  const sticky = await import('../src/features/sticky.js');
+  const { sql } = await import('../src/db.js');
+  let n = 0;
+  const channel = {
+    id: '100000000000000010', guildId: '100000000000000011', lastMessageId: null, guild: { members: { me: {} } },
+    sent: [], deleted: [],
+    permissionsFor: () => ({ has: () => true }),
+    async send(payload) { const m = { id: `m${++n}`, payload }; this.sent.push(m); this.lastMessageId = m.id; return m; },
+  };
+  channel.messages = { delete: async (id) => { channel.deleted.push(id); } };
+  const row = () => sql('SELECT * FROM stickies WHERE channel_id = ?').get(channel.id);
+
+  await sticky.create(channel, 'Read the rules');
+  assert.equal(row().message_id, 'm1');
+  assert.equal(channel.sent[0].payload.embeds[0].data.description, 'Read the rules');
+  assert.deepEqual(channel.sent[0].payload.allowedMentions, { parse: [] }, 'never pings');
+  await sticky.repost(channel);
+  assert.equal(channel.sent.length, 1, 'no repost while the sticky is the last message');
+  channel.lastMessageId = 'someone-else';
+  await sticky.repost(channel);
+  assert.equal(row().message_id, 'm2');
+  assert.deepEqual(channel.deleted, ['m1'], 'old copy deleted');
+  await sticky.create(channel, 'New rules');
+  assert.equal(row().content, 'New rules');
+  assert.deepEqual(channel.deleted, ['m1', 'm2'], 'replacing deletes the previous sticky');
+  await sticky.remove(channel);
+  assert.equal(row(), undefined);
+  assert.deepEqual(channel.deleted, ['m1', 'm2', 'm3']);
+  await assert.rejects(sticky.remove(channel), util.UserError);
+  await sticky.repost(channel);
+  assert.equal(channel.sent.length, 3, 'nothing posts after removal');
+});
+
 rmSync(dataDir, { recursive: true, force: true });
 console.log(process.exitCode ? 'Some checks failed.' : `All ${passed} checks passed.`);

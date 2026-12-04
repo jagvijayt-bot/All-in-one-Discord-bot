@@ -36,12 +36,13 @@ import tempvoice from './features/tempvoice.js';
 import autoresponder from './features/autoresponder.js';
 import rolemenus from './features/rolemenus.js';
 import suggestions from './features/suggestions.js';
+import sticky from './features/sticky.js';
 import fun from './features/fun.js';
 import emojis from './features/emoji.js';
 
 export const FEATURES = [
   utility, moderation, automod, logging, welcome, leveling, music, tickets, giveaways, tempvoice,
-  autoresponder, rolemenus, suggestions, fun, emojis,
+  autoresponder, rolemenus, suggestions, sticky, fun, emojis,
 ];
 
 // Collects commands and component handlers from every feature. Also used by scripts/check.js.

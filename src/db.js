@@ -81,6 +81,13 @@ db.exec(`
     owner_id TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS stickies (
+    channel_id TEXT PRIMARY KEY,
+    guild_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    message_id TEXT
+  );
+
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     user TEXT NOT NULL,

@@ -11,17 +11,22 @@ if (major < 22 || (major === 22 && minor < 13)) {
 if (existsSync('.env')) process.loadEnvFile('.env');
 
 if (!process.env.DISCORD_TOKEN) {
-  console.error('DISCORD_TOKEN is not set. Copy .env.example to .env and fill it in (see README.md).');
+  console.error('DISCORD_TOKEN is not set. Copy .env.example to .env and paste your bot token into it (Developer Portal > your application > Bot > Reset Token). README.md walks through every step.');
   process.exit(1);
 }
 
 // Loaded after .env so every module sees the environment.
+const { checkSetup } = await import('./src/setup.js');
 const { startBot } = await import('./src/bot.js');
 const { startDashboard } = await import('./src/dashboard/server.js');
+const { inviteUrl } = await import('./src/util.js');
 
 process.on('unhandledRejection', (error) => console.error('[unhandled]', error));
 
+if (!(await checkSetup())) process.exit(1);
+
 const client = await startBot();
+console.log(`[bot] Add the bot to a server: ${inviteUrl(client)}`);
 const server = startDashboard(client);
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
