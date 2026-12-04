@@ -1,6 +1,6 @@
 {
   "name": "melon-aio-bot",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Melon: a customizable, open-source all-in-one Discord bot with music, moderation and a web dashboard.",
   "main": "index.js",
   "type": "module",

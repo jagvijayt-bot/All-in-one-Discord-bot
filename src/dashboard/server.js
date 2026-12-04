@@ -927,7 +927,9 @@ export function startDashboard(client) {
     res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-cache' }).send(sanitizeCss(getBot().dashboard.css));
   });
   app.get('/icons.js', (req, res) => res.type('text/javascript').sendFile(ICONS_FILE));
-  app.use(express.static(PUBLIC_DIR, { index: false, maxAge: '1h' }));
+  // The browser checks every file again (a quick 304 when unchanged). The file names stay the same
+  // across updates, so a long cache would keep running the old dashboard after an update.
+  app.use(express.static(PUBLIC_DIR, { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/auth/')) return next();
     return res.sendFile('index.html', { root: PUBLIC_DIR, headers: { 'Cache-Control': 'no-cache' } });
