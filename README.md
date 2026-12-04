@@ -360,3 +360,5 @@ Moderation commands are only shown to members with the matching permission. A se
 [GPL-3.0](LICENSE). Made by melondev.shop.
 
 The word games use words from the ENABLE word list, which is in the public domain.
+
+The icons are from [Tabler Icons](https://tabler.io/icons) (MIT License).

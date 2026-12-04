@@ -452,7 +452,7 @@ await test('embeds: sendEmbed, editSentEmbed, permission checks and 50-sent prun
   assert.equal(recent[0].label, `Post ${MAX_SENT_EMBEDS + 9}`);
 });
 
-await test('dashboard phase2.js: strict CSP and valid Lucide icons', () => {
+await test('dashboard phase2.js: strict CSP and valid icon names', () => {
   const src = readFileSync(new URL('../src/dashboard/public/pages/phase2.js', import.meta.url), 'utf8');
   assert.ok(!/\bstyle\s*=\s*['"]/i.test(src), 'no inline style attributes');
   assert.ok(!/\binnerHTML\b/.test(src), 'no innerHTML usage');
