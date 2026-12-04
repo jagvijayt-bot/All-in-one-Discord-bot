@@ -168,6 +168,10 @@ function canEditPage(key) {
 
 function renderSide(kind) {
   const { me } = state;
+  // The sidebar is rebuilt on every page change; keep its scroll while staying in the same place.
+  const sideKey = kind === 'server' ? `server:${state.guild.id}` : kind;
+  const keepScroll = el.sideKey === sideKey ? el.side.querySelector('.side-nav')?.scrollTop ?? 0 : 0;
+  el.sideKey = sideKey;
   let head;
   let nav;
   if (kind === 'server') {
@@ -204,6 +208,7 @@ function renderSide(kind) {
       h('div', { class: 'account-text' }, h('p', { class: 'account-name' }, me.user.name), h('p', { class: 'account-sub' }, me.user.username)),
       button(null, { kind: 'ghost', icon: 'log-out', aria: 'Sign out', title: 'Sign out', onclick: signOut })),
     credit()));
+  el.side.querySelector('.side-nav').scrollTop = keepScroll;
 }
 
 async function signOut() {
@@ -595,6 +600,8 @@ document.addEventListener('click', (e) => {
 });
 
 window.addEventListener('popstate', () => {
+  // Jumping to a section on the same page (#health) is not a page change.
+  if (location.pathname === state.path) return;
   if (dirty()) {
     history.pushState(null, '', state.path);
     nudge();
