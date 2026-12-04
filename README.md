@@ -12,7 +12,7 @@ Melon is an open-source Discord bot with moderation, automod, logging, welcome m
 - **Welcome:** welcome and goodbye messages with placeholders, optional PNG welcome banners in your server's theme colors, a welcome DM, and roles for new members and bots.
 - **Leveling:** XP for chatting, visual PNG `/rank` cards, `/leaderboard`, level-up messages and reward roles.
 - **Music:** play from YouTube, SoundCloud and more through Lavalink. Includes a queue, loop, shuffle, seek, effects, a DJ role, and buttons on the "Now playing" message.
-- **Tickets:** a button that opens private support channels, a support team role, and transcripts when tickets close.
+- **Tickets:** multi-category button or dropdown ticket panels with custom intake modal questions, staff Claim/Unclaim controls, post-close 1–5 star DM ratings, `.txt` log exports, and an in-dashboard Discord-styled transcript viewer.
 - **Giveaways:** members enter with a button. Fair random winners, with reroll.
 - **Temp voice:** joining a lobby creates a voice room the member can lock, limit, rename and hand over.
 - **Sticky messages:** `/sticky create` keeps a message at the bottom of a channel. The bot posts it again a few seconds after people chat.
@@ -204,7 +204,7 @@ The line "Built on Melon by melondev.shop" stays in `/botinfo` and the dashboard
 | Moderation | `/ban` `/unban` `/kick` `/timeout` `/untimeout` `/warn` `/unwarn` `/cases` `/purge` `/slowmode` `/lock` `/unlock` `/role add` `/role remove` |
 | Leveling | `/rank` `/leaderboard` `/xp add` `/xp remove` `/xp set` `/xp reset` |
 | Music | `/play` `/pause` `/skip` `/stop` `/volume` `/loop` `/shuffle` `/seek` `/remove` `/filter` `/nowplaying` `/queue` |
-| Tickets | `/ticket panel` `/ticket close` `/ticket add` `/ticket remove` |
+| Tickets | `/ticket panel` `/ticket claim` `/ticket unclaim` `/ticket close` `/ticket add` `/ticket remove` |
 | Giveaways | `/giveaway start` `/giveaway end` `/giveaway reroll` `/giveaway list` |
 | Temp voice | `/voice lock` `/voice unlock` `/voice limit` `/voice rename` `/voice kick` `/voice claim` |
 | Community | `/suggest` `/sticky create` `/sticky remove` |

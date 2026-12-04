@@ -30,7 +30,9 @@ import { leaderboard, levelInfo } from '../features/leveling.js';
 import { publishMinecraftPanel } from '../features/minecraft.js';
 import { publishMenu } from '../features/rolemenus.js';
 import { createSchedule, deleteSchedule, listSchedules, sendScheduleNow, updateSchedule } from '../features/schedules.js';
+import { publishTicketPanel } from '../features/tickets.js';
 import { sendWelcome } from '../features/welcome.js';
+import { deleteTranscript, formatTranscriptText, getTranscript, listTranscripts } from '../ticket-store.js';
 
 const API = 'https://discord.com/api/v10';
 const SESSION_COOKIE = 'melon_session';
@@ -466,6 +468,48 @@ export function startDashboard(client) {
     const next = menus.map((menu, i) => (i === index ? { ...menu, messageId } : menu));
     recordAudit(req.guild.id, req.user, 'rolemenus', `Published role menu "${menus[index].title}"`);
     res.json({ settings: patchGuild(req.guild.id, { rolemenus: { menus: next } }) });
+  });
+
+  // ---- Tickets v2: Panels & Transcript Viewer -------------------------------------------------
+  api.post('/guilds/:guildId/tickets/panels/:index/publish', async (req, res) => {
+    const panels = getGuild(req.guild.id).tickets.panels;
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || !panels[index]) throw new UserError('That ticket panel no longer exists. Save your changes and try again.');
+    const messageId = await publishTicketPanel(req.guild, panels[index], index);
+    const next = panels.map((panel, i) => (i === index ? { ...panel, messageId } : panel));
+    recordAudit(req.guild.id, req.user, 'settings', `Published ticket panel "${panels[index].title}"`);
+    res.json({ settings: patchGuild(req.guild.id, { tickets: { panels: next } }) });
+  });
+
+  api.get('/guilds/:guildId/tickets/transcripts', (req, res) => {
+    const limit = Number.parseInt(req.query.limit, 10) || 50;
+    const offset = Number.parseInt(req.query.offset, 10) || 0;
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const category = typeof req.query.category === 'string' ? req.query.category : '';
+    res.json(listTranscripts(req.guild.id, { limit, offset, q, category }));
+  });
+
+  api.get('/guilds/:guildId/tickets/transcripts/:id', (req, res) => {
+    const transcript = getTranscript(req.guild.id, req.params.id);
+    if (!transcript) return res.status(404).json({ error: 'Transcript not found.' });
+    return res.json(transcript);
+  });
+
+  api.get('/guilds/:guildId/tickets/transcripts/:id/text', (req, res) => {
+    const transcript = getTranscript(req.guild.id, req.params.id);
+    if (!transcript) return res.status(404).json({ error: 'Transcript not found.' });
+    const safeName = String(transcript.channelName || `ticket-${transcript.id}`).replace(/[^a-zA-Z0-9._-]/g, '-');
+    res.set({
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${safeName}.txt"`,
+      'Cache-Control': 'no-store',
+    }).send(formatTranscriptText(transcript));
+  });
+
+  api.delete('/guilds/:guildId/tickets/transcripts/:id', (req, res) => {
+    const result = deleteTranscript(req.guild.id, req.params.id);
+    recordAudit(req.guild.id, req.user, 'settings', `Deleted ticket transcript #${req.params.id}`);
+    res.json(result);
   });
 
   api.post('/guilds/:guildId/emojis/import', async (req, res) => {

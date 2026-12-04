@@ -224,6 +224,39 @@ export const guildSchema = {
     logChannel: S.id(),
     message: S.str('Thanks for reaching out, {user}. Describe what you need and the team will be with you shortly.', 2000),
     limit: S.int(1, 1, 5),
+    ratings: S.bool(true),
+    claimLock: S.bool(false),
+    panels: S.list(
+      {
+        channel: S.id(),
+        title: S.str('Need help?', 256, 1),
+        description: S.str('Pick a category below to open a private ticket with our team.', 2000),
+        style: S.pick('buttons', ['buttons', 'select']),
+        messageId: S.id(),
+        types: S.list(
+          {
+            label: S.str('Support', 80, 1),
+            description: S.str('', 100),
+            emoji: S.emoji(),
+            buttonStyle: S.pick('primary', ['primary', 'secondary', 'success', 'danger']),
+            category: S.id(),
+            supportRoles: S.ids(10),
+            message: S.str('', 2000),
+            questions: S.list(
+              {
+                label: S.str('', 45, 1),
+                placeholder: S.str('', 100),
+                required: S.bool(true),
+                long: S.bool(false),
+              },
+              3,
+            ),
+          },
+          5,
+        ),
+      },
+      10,
+    ),
   },
   tempvoice: {
     lobby: S.id(),

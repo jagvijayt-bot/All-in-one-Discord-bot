@@ -57,8 +57,34 @@ db.exec(`
     channel_id TEXT PRIMARY KEY,
     guild_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    category_name TEXT,
+    claimed_by TEXT,
+    answers_json TEXT,
+    panel_message_id TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS ticket_transcripts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    channel_name TEXT NOT NULL,
+    category_name TEXT,
+    user_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    claimed_by TEXT,
+    claimed_by_name TEXT,
+    closed_by TEXT NOT NULL,
+    closed_by_name TEXT NOT NULL,
+    opened_at INTEGER NOT NULL,
+    closed_at INTEGER NOT NULL,
+    message_count INTEGER NOT NULL DEFAULT 0,
+    answers_json TEXT,
+    messages_json TEXT NOT NULL,
+    rating INTEGER,
+    rating_note TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_transcripts_guild ON ticket_transcripts (guild_id, id DESC);
 
   CREATE TABLE IF NOT EXISTS reminders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -169,6 +195,17 @@ db.exec(`
     updated_at INTEGER NOT NULL
   );
 `);
+
+// Additive migrations for existing melon.db files upgraded from earlier versions.
+const ticketCols = new Set(db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name));
+for (const [col, def] of [
+  ['category_name', 'TEXT'],
+  ['claimed_by', 'TEXT'],
+  ['answers_json', 'TEXT'],
+  ['panel_message_id', 'TEXT'],
+]) {
+  if (!ticketCols.has(col)) db.exec(`ALTER TABLE tickets ADD COLUMN ${col} ${def}`);
+}
 
 // Prepared statements are cached by their SQL text.
 const statements = new Map();

@@ -7,6 +7,7 @@ import {
 import { auditPage, embedsPage, exportImportGroup } from '/pages/phase2.js';
 import { customCommandsPage, schedulesPage, starboardPage } from '/pages/phase4.js';
 import { alertsPage, minecraftPage } from '/pages/phase5.js';
+import { ticketsPage } from '/pages/tickets-v2.js';
 
 export const GROUPS = ['Server', 'Safety', 'Community', 'Tools'];
 
@@ -17,7 +18,7 @@ export const MODULE_INFO = {
   welcome: ['hand', 'Greets new members, gives join roles and says goodbye.'],
   leveling: ['chevrons-up', 'Members earn XP by chatting and unlock reward roles.'],
   music: ['music', 'Plays music in voice channels. Needs a Lavalink server.'],
-  tickets: ['ticket', 'Members open private support channels with a button.'],
+  tickets: ['ticket', 'Multi-category support tickets with intake forms, claim controls, ratings and transcripts.'],
   giveaways: ['gift', 'Giveaways members enter with a button. Start one with /giveaway start.'],
   tempvoice: ['mic', 'Joining a lobby channel creates a voice room the member controls.'],
   autoresponder: ['message-square-text', 'Replies automatically when a message matches a trigger.'],
@@ -656,28 +657,6 @@ const music = {
   },
 };
 
-const tickets = {
-  key: 'tickets', module: 'tickets', label: 'Tickets', icon: 'ticket', group: 'Tools',
-  intro: 'Post the open-ticket button with /ticket panel in any channel. Each ticket is a private channel for the member and your support team.',
-  form: (ctx) => [moduleOff(ctx, 'tickets'), group(null, null,
-    select(ctx, 'tickets.category', 'Category', 'New ticket channels are created here.', channelOptions(ctx.data, ['category']), { none: 'No category' }),
-    multi(ctx, 'tickets.supportRoles', 'Support team', 'These roles can see every ticket. Members with Manage Channels always can.', roleOptions(ctx.data), { max: 10 }),
-    select(ctx, 'tickets.logChannel', 'Transcript channel', 'Closed tickets are saved here as a text file.', channelOptions(ctx.data), { none: 'Off' }),
-    text(ctx, 'tickets.message', 'First message', 'Posted in each new ticket.', { multiline: true, max: 2000, tokens: MEMBER_TOKENS }),
-    count(ctx, 'tickets.limit', 'Open tickets per member', null, { min: 1, max: 5 }))],
-  preview(ctx) {
-    const t = ctx.get('tickets');
-    const staff = t.supportRoles.map((id) => `<@&${id}>`).join(' ');
-    return [
-      bot(ctx, { where: { icon: 'hash', text: 'Posted with /ticket panel' }, embeds: [{ color: ctx.color('primary'), title: `${ctx.e('ticket')} Need help?`, text: 'Click the button below to open a private ticket with the team.', footer: ctx.me.brand.footer }],
-        buttons: [{ label: 'Open ticket', emoji: ctx.e('ticket'), style: 'primary' }] }),
-      bot(ctx, { where: { text: `#ticket-${ctx.me.user.username.toLowerCase().replace(/[^a-z0-9-]/g, '')}` }, content: `${me(ctx)}${staff ? ` ${staff}` : ''}`,
-        embeds: [{ color: ctx.color('primary'), title: `${ctx.e('ticket')} Ticket`, text: fill(t.message, ctx.vars) }],
-        buttons: [{ label: 'Close ticket', emoji: ctx.e('lock'), style: 'danger' }] }),
-    ];
-  },
-};
-
 const tempvoice = {
   key: 'tempvoice', module: 'tempvoice', label: 'Temp voice', icon: 'mic', group: 'Tools',
   intro: 'Joining the lobby creates a voice room for the member. They manage it with /voice, and it is deleted once empty.',
@@ -703,7 +682,7 @@ export const SECTIONS = [
   overview, appearance, modules, auditPage,
   moderation, automod, logging,
   welcome, leveling, starboardPage, rolemenus, suggestions, autoresponder, customCommandsPage, alertsPage,
-  embedsPage, schedulesPage, minecraftPage, music, tickets, tempvoice,
+  embedsPage, schedulesPage, minecraftPage, music, ticketsPage, tempvoice,
 ];
 export const SECTION_KEYS = new Set(SECTIONS.map((s) => s.key));
 

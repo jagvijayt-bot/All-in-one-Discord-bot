@@ -119,7 +119,12 @@ async function route(interaction, { commands, components }) {
       return;
     }
 
-    if (!interaction.inGuild()) return;
+    if (!interaction.inGuild()) {
+      const prefix = interaction.customId?.split(':')[0];
+      if (!prefix || !feature?.allowDMComponents?.includes(prefix)) return;
+      await run();
+      return;
+    }
     if (feature.module && !getGuild(interaction.guildId).modules[feature.module]) {
       await fail(interaction, disabledMessage(feature));
       return;

@@ -203,7 +203,7 @@ await test('sticky: create, repost only when buried, replace, remove', async () 
 rmSync(dataDir, { recursive: true, force: true });
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url));
-for (const file of ['test-phase1.js', 'test-phase2.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js']) {
+for (const file of ['test-phase1.js', 'test-phase2.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js', 'test-tickets-v2.js', 'test-tickets-v2-ui.js']) {
   const res = spawnSync(process.execPath, [join(scriptsDir, file)], { encoding: 'utf8' });
   if (res.status !== 0) {
     console.error(`FAIL ${file}\n${res.stderr || res.stdout}`);
