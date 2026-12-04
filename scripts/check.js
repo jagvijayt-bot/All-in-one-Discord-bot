@@ -1,9 +1,11 @@
 // Self-check that runs without a Discord token: `npm run check`.
 // Loads every feature, builds every slash command and tests the logic that is easy to get wrong.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'melon-check-'));
 process.env.DATA_DIR = dataDir;
@@ -199,4 +201,18 @@ await test('sticky: create, repost only when buried, replace, remove', async () 
 });
 
 rmSync(dataDir, { recursive: true, force: true });
+
+const scriptsDir = fileURLToPath(new URL('.', import.meta.url));
+for (const file of ['test-phase1.js', 'test-phase2.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js']) {
+  const res = spawnSync(process.execPath, [join(scriptsDir, file)], { encoding: 'utf8' });
+  if (res.status !== 0) {
+    console.error(`FAIL ${file}\n${res.stderr || res.stdout}`);
+    process.exitCode = 1;
+  } else {
+    passed += 1;
+    const summary = res.stdout.trim().split('\n').at(-1);
+    if (summary) console.log(`  ${file}: ${summary}`);
+  }
+}
+
 console.log(process.exitCode ? 'Some checks failed.' : `All ${passed} checks passed.`);

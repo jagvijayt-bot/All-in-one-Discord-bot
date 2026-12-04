@@ -13,6 +13,7 @@ const S = {
   int: (d, min, max) => ({ t: 'int', d, min, max }),
   str: (d = '', max = 2000, min = 0) => ({ t: 'str', d, max, min }),
   url: () => ({ t: 'url', d: '' }),
+  repo: () => ({ t: 'repo', d: '' }),
   id: () => ({ t: 'id', d: null }),
   ids: (max = 25) => ({ t: 'ids', d: [], max }),
   words: (max, len) => ({ t: 'words', d: [], max, len }),
@@ -41,6 +42,15 @@ const LEAF = {
     return v;
   },
   url: (s, v, p) => (v === '' || (typeof v === 'string' && v.length <= 200 && /^https?:\/\/[^\s<>"]+$/.test(v)) ? v : fail(p, 'must be a link starting with http:// or https://')),
+  repo: (s, v, p) => {
+    if (typeof v !== 'string') fail(p, 'must be text');
+    const clean = v.trim();
+    if (clean === '') return '';
+    if (clean.length > 120 || !/^[\w.-]+\/[\w.-]+$/.test(clean)) fail(p, 'must be a GitHub repository like owner/repo');
+    const [owner, name] = clean.split('/');
+    if (owner === '.' || owner === '..' || name === '.' || name === '..') fail(p, 'must be a GitHub repository like owner/repo');
+    return clean;
+  },
   id: (s, v, p) => (v === null || (typeof v === 'string' && ID_RE.test(v)) ? v : fail(p, 'must be a Discord ID')),
   ids: (s, v, p) => {
     if (!Array.isArray(v) || v.length > s.max) fail(p, `must be a list of up to ${s.max} IDs`);
@@ -136,6 +146,11 @@ export const MODULES = {
   rolemenus: { label: 'Role menus', on: true },
   suggestions: { label: 'Suggestions', on: true },
   stickies: { label: 'Sticky messages', on: true },
+  starboard: { label: 'Starboard', on: false },
+  schedules: { label: 'Schedules', on: true },
+  customcommands: { label: 'Custom commands', on: true },
+  minecraft: { label: 'Minecraft', on: true },
+  alerts: { label: 'Social alerts', on: true },
   fun: { label: 'Fun', on: true },
 };
 
@@ -174,6 +189,10 @@ export const guildSchema = {
     channel: S.id(),
     message: S.str("Welcome {user} to **{server}**! You're member #{count}.", 2000),
     embed: S.bool(true),
+    card: S.bool(false),
+    cardTitle: S.str('Welcome to {server}', 80),
+    cardSubtitle: S.str('Member #{count}', 120),
+    cardStyle: S.pick('accent', ['minimal', 'accent', 'pixel']),
     dm: S.str('', 2000),
     leaveChannel: S.id(),
     leaveMessage: S.str('**{user.name}** left the server.', 2000),
@@ -184,6 +203,7 @@ export const guildSchema = {
     announce: S.pick('current', ['current', 'channel', 'dm', 'off']),
     channel: S.id(),
     message: S.str('{user} reached **level {level}**!', 1000),
+    rankCard: S.bool(true),
     xpMin: S.int(15, 1, 500),
     xpMax: S.int(25, 1, 500),
     cooldown: S.int(60, 0, 3600),
@@ -238,6 +258,55 @@ export const guildSchema = {
     channel: S.id(),
     threads: S.bool(true),
   },
+  starboard: {
+    channel: S.id(),
+    emoji: S.emoji(),
+    threshold: S.int(3, 1, 50),
+    selfStar: S.bool(false),
+    allowNsfw: S.bool(false),
+    removeBelow: S.bool(false),
+    ignoredChannels: S.ids(),
+  },
+  customcommands: {
+    commands: S.list(
+      {
+        name: S.str('', 32, 1),
+        description: S.str('Custom command', 100, 1),
+        response: S.str('', 2000, 1),
+        embed: S.bool(false),
+        embedTitle: S.str('', 256),
+        ephemeral: S.bool(false),
+        allowedRoles: S.ids(10),
+        cooldown: S.int(0, 0, 3600),
+      },
+      25,
+    ),
+  },
+  minecraft: {
+    servers: S.list(
+      {
+        name: S.str('Minecraft Server', 80, 1),
+        address: S.str('', 120, 1),
+        edition: S.pick('java', ['java', 'bedrock']),
+        channel: S.id(),
+        messageId: S.id(),
+      },
+      5,
+    ),
+  },
+  alerts: {
+    feeds: S.list(
+      {
+        platform: S.pick('youtube', ['youtube', 'twitch']),
+        handle: S.str('', 100, 1),
+        channelId: S.str('', 100),
+        channel: S.id(),
+        pingRole: S.id(),
+        message: S.str('**{creator}** just posted: **{title}**\n{url}', 1000, 1),
+      },
+      15,
+    ),
+  },
 };
 
 // Bot-wide settings, edited by bot owners. Empty values fall back to config.js.
@@ -250,6 +319,15 @@ export const botSchema = {
   },
   colors: colorSpecs(),
   emojis: emojiSpecs(),
+  updater: {
+    mode: S.pick('', ['', 'off', 'notify', 'auto']),
+    channel: S.pick('', ['', 'main', 'releases']),
+    repo: S.repo(),
+    intervalMinutes: S.int(0, 0, 1440),
+    deferDuringMusic: S.bool(true),
+    dmOwners: S.bool(false),
+    quietHourUtc: S.int(-1, -1, 23),
+  },
 };
 
 // Validates a partial update without saving it. Exported for the self-check script.

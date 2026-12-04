@@ -5,14 +5,31 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { ChannelType, DiscordAPIError, PermissionFlagsBits as P } from 'discord.js';
 import config from '../../config.js';
+import { diffSettings, exportGuildSettings, importGuildSettings, listAudit, recordAudit } from '../audit.js';
 import { applyPresence } from '../bot.js';
+import { renderRankCard, renderWelcomeCard } from '../cards.js';
 import { sql } from '../db.js';
+import { clearLogs, getHealth, getLogs } from '../diagnostics.js';
 import { formatEmoji, importGuildEmojis, installApplicationEmojis, SLOTS } from '../emojis.js';
 import { defaults, getBot, getGuild, guildSchema, MODULES, patchBot, patchGuild, SettingsError } from '../settings.js';
 import { brand, emojiFor, palette } from '../theme.js';
-import { dashboardPort, dashboardUrl, inviteUrl, UserError } from '../util.js';
+import {
+  applyUpdate,
+  checkForUpdates,
+  dismissRollbackReport,
+  getUpdaterState,
+  handleWebhook,
+  requestRestart,
+  rescheduleUpdater,
+} from '../updater.js';
+import { dashboardPort, dashboardUrl, fill, inviteUrl, memberVars, UserError } from '../util.js';
+import { resolveFeedTarget, sendTestAlert, twitchConfigured } from '../features/alerts.js';
+import { syncGuildCommands, validateCustomCommands } from '../features/customcommands.js';
+import { deleteTemplate, editSentEmbed, listSentEmbeds, listTemplates, saveTemplate, sendEmbed } from '../features/embeds.js';
 import { leaderboard, levelInfo } from '../features/leveling.js';
+import { publishMinecraftPanel } from '../features/minecraft.js';
 import { publishMenu } from '../features/rolemenus.js';
+import { createSchedule, deleteSchedule, listSchedules, sendScheduleNow, updateSchedule } from '../features/schedules.js';
 import { sendWelcome } from '../features/welcome.js';
 
 const API = 'https://discord.com/api/v10';
@@ -179,6 +196,17 @@ export function startDashboard(client) {
     res.status(204).end();
   });
 
+  // ---- GitHub Push Webhook (optional, verified with UPDATE_WEBHOOK_SECRET) -------------------
+  app.post('/webhooks/github', express.raw({ type: 'application/json', limit: '256kb' }), (req, res) => {
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+    const result = handleWebhook({
+      event: req.get('x-github-event') || '',
+      rawBody,
+      signature: req.get('x-hub-signature-256') || '',
+    });
+    res.status(result.status).json(result.body);
+  });
+
   // ---- API ------------------------------------------------------------------------------------
   const api = express.Router();
   api.use(express.json({ limit: '256kb' }));
@@ -223,6 +251,7 @@ export function startDashboard(client) {
   }
 
   api.get('/me', async (req, res) => {
+    const upd = req.isOwner ? getUpdaterState() : null;
     res.json({
       user: { ...req.user, avatarUrl: req.user.avatar ? `https://cdn.discordapp.com/avatars/${req.user.id}/${req.user.avatar}.png?size=64` : null },
       owner: req.isOwner,
@@ -234,6 +263,10 @@ export function startDashboard(client) {
       botPalette: palette(null),
       botEmojis: Object.fromEntries(Object.keys(SLOTS).map((key) => [key, emojiFor(null, key)])),
       appEmojis: await applicationEmojis(),
+      twitchConfigured: twitchConfigured(),
+      update: upd?.lastCheck?.available && upd.lastCheck.latest
+        ? { current: upd.current.label, latest: upd.lastCheck.latest.label, title: upd.lastCheck.latest.title }
+        : null,
     });
   });
 
@@ -251,8 +284,173 @@ export function startDashboard(client) {
 
   api.get('/guilds/:guildId', (req, res) => res.json(guildPayload(req.guild)));
 
-  api.patch('/guilds/:guildId/settings', (req, res) => {
-    res.json({ settings: patchGuild(req.guild.id, req.body) });
+  api.patch('/guilds/:guildId/settings', async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? { ...req.body } : req.body;
+    if (body?.customcommands?.commands !== undefined) {
+      body.customcommands = {
+        ...body.customcommands,
+        commands: validateCustomCommands(body.customcommands.commands, client.commands),
+      };
+    }
+    const before = getGuild(req.guild.id);
+    const settings = patchGuild(req.guild.id, body);
+    const changes = diffSettings(before, settings);
+    if (changes.length) {
+      const summary = `Updated ${changes.length} setting${changes.length === 1 ? '' : 's'}`;
+      recordAudit(req.guild.id, req.user, 'settings', summary, changes);
+    }
+    if (body?.customcommands !== undefined || body?.modules?.customcommands !== undefined) {
+      await syncGuildCommands(req.guild, client.commands);
+    }
+    res.json({ settings });
+  });
+
+  // ---- Phase 2: Audit log, Export/Import & Embed builder --------------------------------------
+  api.get('/guilds/:guildId/audit', (req, res) => {
+    const action = typeof req.query.action === 'string' ? req.query.action : 'all';
+    const limit = Number.parseInt(req.query.limit, 10) || 50;
+    const offset = Number.parseInt(req.query.offset, 10) || 0;
+    res.json(listAudit(req.guild.id, { action, limit, offset }));
+  });
+
+  api.get('/guilds/:guildId/export', (req, res) => {
+    res.json(exportGuildSettings(req.guild.id));
+  });
+
+  api.post('/guilds/:guildId/import', async (req, res) => {
+    const { payload, stripIds = false, dryRun = false } = req.body ?? {};
+    const result = importGuildSettings(req.guild.id, payload, { stripIds: Boolean(stripIds), dryRun: Boolean(dryRun) });
+    if (!dryRun) {
+      recordAudit(
+        req.guild.id,
+        req.user,
+        'import',
+        `Imported settings (${result.changes.length} change${result.changes.length === 1 ? '' : 's'}${stripIds ? ', IDs stripped' : ''})`,
+        result.changes,
+      );
+      if (result.changes.some((c) => c.path.startsWith('customcommands') || c.path === 'modules.customcommands')) {
+        await syncGuildCommands(req.guild, client.commands).catch(() => {});
+      }
+    }
+    res.json(result);
+  });
+
+  api.get('/guilds/:guildId/embeds', (req, res) => {
+    res.json({ templates: listTemplates(req.guild.id), sent: listSentEmbeds(req.guild.id) });
+  });
+
+  api.post('/guilds/:guildId/embeds/templates', (req, res) => {
+    const template = saveTemplate(req.guild.id, req.body ?? {});
+    res.json({ template, templates: listTemplates(req.guild.id) });
+  });
+
+  api.delete('/guilds/:guildId/embeds/templates/:id', (req, res) => {
+    deleteTemplate(req.guild.id, req.params.id);
+    res.json({ deleted: true, templates: listTemplates(req.guild.id) });
+  });
+
+  api.post('/guilds/:guildId/embeds/send', async (req, res) => {
+    const { channelId, payload, label } = req.body ?? {};
+    const sent = await sendEmbed(req.guild, channelId, payload, label);
+    recordAudit(req.guild.id, req.user, 'embeds', `Sent embed "${sent.label}" to #${req.guild.channels.cache.get(channelId)?.name ?? channelId}`);
+    res.json({ sent, sentList: listSentEmbeds(req.guild.id) });
+  });
+
+  api.post('/guilds/:guildId/embeds/edit', async (req, res) => {
+    const { channelId, messageId, payload } = req.body ?? {};
+    const edited = await editSentEmbed(req.guild, { channelId, messageId }, payload);
+    recordAudit(req.guild.id, req.user, 'embeds', `Edited embed message ${messageId}`);
+    res.json({ edited, sent: listSentEmbeds(req.guild.id) });
+  });
+
+  // ---- Phase 3: Live PNG Card Previews --------------------------------------------------------
+  const hexOr = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback);
+
+  api.get('/guilds/:guildId/cards/welcome.png', async (req, res) => {
+    const saved = getGuild(req.guild.id).welcome;
+    const baseColors = palette(req.guild.id);
+    const colors = { ...baseColors, primary: hexOr(req.query.color, baseColors.primary) };
+    const vars = { ...memberVars(req.member), user: req.member.displayName ?? req.user.name };
+    const rawTitle = typeof req.query.title === 'string' ? req.query.title.slice(0, 80) : saved.cardTitle;
+    const rawSubtitle = typeof req.query.subtitle === 'string' ? req.query.subtitle.slice(0, 120) : saved.cardSubtitle;
+    const style = ['minimal', 'accent', 'pixel'].includes(req.query.style) ? req.query.style : saved.cardStyle;
+    const png = await renderWelcomeCard({
+      username: req.member.displayName ?? req.user.name,
+      memberCount: req.guild.memberCount,
+      serverName: req.guild.name,
+      title: fill(rawTitle, vars),
+      subtitle: fill(rawSubtitle, vars),
+      style,
+      avatarUrl: req.member.user?.displayAvatarURL?.({ extension: 'png', size: 256 }) ?? null,
+      colors,
+    });
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).send(png);
+  });
+
+  api.get('/guilds/:guildId/cards/rank.png', async (req, res) => {
+    const baseColors = palette(req.guild.id);
+    const colors = { ...baseColors, primary: hexOr(req.query.color, baseColors.primary) };
+    const png = await renderRankCard({
+      username: req.member.displayName ?? req.user.name,
+      rank: 1,
+      level: 5,
+      currentXp: 145,
+      neededXp: 245,
+      totalXp: 1120,
+      avatarUrl: req.member.user?.displayAvatarURL?.({ extension: 'png', size: 256 }) ?? null,
+      colors,
+    });
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).send(png);
+  });
+
+  // ---- Phase 4: Scheduled Announcements -------------------------------------------------------
+  api.get('/guilds/:guildId/schedules', (req, res) => {
+    res.json(listSchedules(req.guild.id));
+  });
+
+  api.post('/guilds/:guildId/schedules', (req, res) => {
+    const schedule = createSchedule(req.guild.id, req.body ?? {});
+    recordAudit(req.guild.id, req.user, 'settings', `Created schedule "${schedule.name}"`);
+    res.status(201).json(schedule);
+  });
+
+  api.patch('/guilds/:guildId/schedules/:id', (req, res) => {
+    const schedule = updateSchedule(req.guild.id, req.params.id, req.body ?? {});
+    recordAudit(req.guild.id, req.user, 'settings', `Updated schedule "${schedule.name}"`);
+    res.json(schedule);
+  });
+
+  api.delete('/guilds/:guildId/schedules/:id', (req, res) => {
+    const result = deleteSchedule(req.guild.id, req.params.id);
+    recordAudit(req.guild.id, req.user, 'settings', `Deleted schedule #${req.params.id}`);
+    res.json(result);
+  });
+
+  api.post('/guilds/:guildId/schedules/:id/send', async (req, res) => {
+    res.json(await sendScheduleNow(req.guild, req.params.id));
+  });
+
+  // ---- Phase 5: Minecraft Panels & Social Alerts ----------------------------------------------
+  api.post('/guilds/:guildId/minecraft/:index/publish', async (req, res) => {
+    const servers = getGuild(req.guild.id).minecraft.servers;
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || !servers[index]) throw new UserError('That Minecraft server no longer exists. Save your changes and try again.');
+    const messageId = await publishMinecraftPanel(req.guild, servers[index]);
+    const next = servers.map((server, i) => (i === index ? { ...server, messageId } : server));
+    res.json({ settings: patchGuild(req.guild.id, { minecraft: { servers: next } }) });
+  });
+
+  api.post('/guilds/:guildId/alerts/resolve', async (req, res) => {
+    const { platform, handle } = req.body ?? {};
+    res.json(await resolveFeedTarget(platform, handle));
+  });
+
+  api.post('/guilds/:guildId/alerts/:index/test', async (req, res) => {
+    const feeds = getGuild(req.guild.id).alerts.feeds;
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || !feeds[index]) throw new UserError('That alert feed no longer exists. Save your changes and try again.');
+    await sendTestAlert(req.guild, feeds[index]);
+    res.json({ ok: true });
   });
 
   api.post('/guilds/:guildId/welcome/test', async (req, res) => {
@@ -266,6 +464,7 @@ export function startDashboard(client) {
     if (!Number.isInteger(index) || !menus[index]) throw new UserError('That role menu no longer exists. Save your changes and try again.');
     const messageId = await publishMenu(req.guild, menus[index]);
     const next = menus.map((menu, i) => (i === index ? { ...menu, messageId } : menu));
+    recordAudit(req.guild.id, req.user, 'rolemenus', `Published role menu "${menus[index].title}"`);
     res.json({ settings: patchGuild(req.guild.id, { rolemenus: { menus: next } }) });
   });
 
@@ -325,13 +524,51 @@ export function startDashboard(client) {
         uptime: client.uptime,
         ping: client.ws.ping,
       },
+      updater: getUpdaterState(),
+      health: getHealth(client),
+      logs: getLogs({ limit: 100 }),
+      webhookUrl: `${base}/webhooks/github`,
     });
   });
 
   api.patch('/bot', ownerOnly, (req, res) => {
     const settings = patchBot(req.body);
     if (req.body.presence) applyPresence(client);
-    res.json({ settings });
+    if (req.body.updater) rescheduleUpdater();
+    res.json({ settings, updater: getUpdaterState() });
+  });
+
+  api.post('/bot/update/check', ownerOnly, async (req, res) => {
+    const check = await checkForUpdates({ notify: false });
+    res.json({ check, updater: getUpdaterState() });
+  });
+
+  api.post('/bot/update/apply', ownerOnly, async (req, res) => {
+    const result = await applyUpdate({ force: Boolean(req.body?.force), trigger: 'dashboard' });
+    res.json({ result, updater: getUpdaterState() });
+  });
+
+  api.post('/bot/update/dismiss-rollback', ownerOnly, (req, res) => {
+    dismissRollbackReport();
+    res.json({ updater: getUpdaterState() });
+  });
+
+  api.post('/bot/restart', ownerOnly, (req, res) => {
+    res.json(requestRestart());
+  });
+
+  api.get('/bot/health', ownerOnly, (req, res) => {
+    const level = typeof req.query.level === 'string' ? req.query.level : 'all';
+    res.json({
+      health: getHealth(client),
+      logs: getLogs({ level, limit: 100 }),
+      updater: getUpdaterState(),
+    });
+  });
+
+  api.post('/bot/logs/clear', ownerOnly, (req, res) => {
+    clearLogs();
+    res.json({ logs: [], health: getHealth(client) });
   });
 
   api.post('/bot/emojis/install', ownerOnly, async (req, res) => {

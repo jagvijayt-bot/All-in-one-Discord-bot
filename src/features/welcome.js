@@ -1,7 +1,8 @@
 // Welcome and leave messages, a welcome DM, and roles given to new members.
-import { Events } from 'discord.js';
+import { AttachmentBuilder, Events } from 'discord.js';
+import { renderWelcomeCard } from '../cards.js';
 import { getGuild } from '../settings.js';
-import { embed, theme } from '../theme.js';
+import { embed, palette, theme } from '../theme.js';
 import { fill, memberVars, UserError } from '../util.js';
 import { tooYoung } from './automod.js';
 
@@ -15,6 +16,39 @@ export function messagePayload(member, template, asEmbed) {
     content: template.includes('{user}') ? `${member}` : undefined,
     embeds: [embed(t, { text, thumbnail: member.user.displayAvatarURL({ size: 256 }) })],
   };
+}
+
+// Builds the welcome channel payload, attaching a rendered PNG card when enabled.
+export async function welcomePayload(member, settings) {
+  const base = messagePayload(member, settings.message, settings.embed);
+  if (!settings.card) return base;
+  const vars = memberVars(member);
+  // Image cards can't show Discord mentions, so {user} becomes the display name there.
+  const cardVars = { ...vars, user: vars['user.name'] };
+  try {
+    const png = await renderWelcomeCard({
+      username: vars['user.name'],
+      memberCount: member.guild.memberCount,
+      serverName: member.guild.name,
+      title: fill(settings.cardTitle, cardVars),
+      subtitle: fill(settings.cardSubtitle, cardVars),
+      style: settings.cardStyle,
+      avatarUrl: member.user.displayAvatarURL({ extension: 'png', size: 256 }),
+      colors: palette(member.guild.id),
+    });
+    const attachment = new AttachmentBuilder(png, { name: 'welcome.png' });
+    const text = fill(settings.message, vars);
+    if (!settings.embed) return { content: text, files: [attachment] };
+    const t = theme(member.guild.id);
+    return {
+      content: settings.message.includes('{user}') ? `${member}` : undefined,
+      embeds: [embed(t, { text, image: 'attachment://welcome.png' })],
+      files: [attachment],
+    };
+  } catch (error) {
+    console.warn(`[welcome] Card render failed in ${member.guild.id}: ${error.message}`);
+    return base;
+  }
 }
 
 async function post(guild, channelId, payload) {
@@ -42,8 +76,9 @@ async function giveRoles(member) {
 export async function sendWelcome(member) {
   const settings = getGuild(member.guild.id).welcome;
   if (!settings.channel) throw new UserError('Pick a welcome channel first.');
-  const sent = await post(member.guild, settings.channel, messagePayload(member, settings.message, settings.embed));
-  if (!sent) throw new UserError("The welcome channel doesn't exist anymore or isn't a text channel.");
+  const channel = member.guild.channels.cache.get(settings.channel);
+  if (!channel?.isTextBased()) throw new UserError("The welcome channel doesn't exist anymore or isn't a text channel.");
+  await channel.send(await welcomePayload(member, settings));
 }
 
 export default {
@@ -59,7 +94,9 @@ export default {
       // Servers with rules screening: roles are given once the member accepts the rules.
       if (!member.pending) await giveRoles(member);
       const w = settings.welcome;
-      if (w.channel) await post(member.guild, w.channel, messagePayload(member, w.message, w.embed)).catch((error) => console.warn(`[welcome] ${member.guild.id}: ${error.message}`));
+      if (w.channel && member.guild.channels.cache.get(w.channel)?.isTextBased()) {
+        await post(member.guild, w.channel, await welcomePayload(member, w)).catch((error) => console.warn(`[welcome] ${member.guild.id}: ${error.message}`));
+      }
       if (w.dm && !member.user.bot) await member.send(messagePayload(member, w.dm, w.embed)).catch(() => {});
     });
 

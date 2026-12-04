@@ -5,7 +5,7 @@ import { BOT_PAGE, GROUPS, SECTIONS } from '/sections.js';
 const root = document.getElementById('app');
 const BY_KEY = new Map(SECTIONS.map((s) => [s.key, s]));
 const DEFAULT_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png';
-const ANCHOR_ICONS = { branding: 'tag', status: 'activity', colors: 'palette', emojis: 'smile', pack: 'wand-sparkles' };
+const ANCHOR_ICONS = { branding: 'tag', status: 'activity', colors: 'palette', emojis: 'smile', pack: 'wand-sparkles', updates: 'download', health: 'terminal' };
 
 const state = {
   me: null,
@@ -235,7 +235,10 @@ async function save() {
     const res = await api(store.path, { method: 'PATCH', body });
     store.saved = res.settings;
     store.draft = clone(res.settings);
-    if (view.page === BOT_PAGE) Object.assign(state.me, await api('/me'));
+    if (view.page === BOT_PAGE) {
+      if (res.updater) state.botData.updater = res.updater;
+      Object.assign(state.me, await api('/me'));
+    }
     state.busy = false;
     state.nudged = false;
     state.savedFlash = true;
@@ -291,8 +294,10 @@ function createCtx(page) {
     dirty,
     refresh: (options) => paint(options),
     href: (key) => `/servers/${data.guild.id}${key === 'overview' ? '' : `/${key}`}`,
-    fetch: (path) => api(`/guilds/${data.guild.id}${path}`),
+    fetch: (path) => api(isBot ? path : `/guilds/${data.guild.id}${path}`),
     post: (path, body) => api(isBot ? path : `/guilds/${data.guild.id}${path}`, { method: 'POST', body }),
+    patch: (path, body) => api(isBot ? path : `/guilds/${data.guild.id}${path}`, { method: 'PATCH', body }),
+    del: (path) => api(isBot ? path : `/guilds/${data.guild.id}${path}`, { method: 'DELETE', body: {} }),
     applySaved(settings) {
       state.store.saved = settings;
       state.store.draft = clone(settings);
@@ -397,10 +402,15 @@ function homePage() {
   el.title.textContent = 'Your servers';
   document.title = `${state.me.brand.name} dashboard`;
   const list = state.guilds;
+  const upd = state.me.owner ? state.me.update : null;
   el.main.replaceChildren(h('div', { class: 'page' },
     h('header', { class: 'page-head' },
       h('div', { class: 'page-title' }, icon('house', 'icon icon-title'), h('h1', { class: 'pixel' }, 'Your servers')),
       h('p', { class: 'page-intro' }, 'Servers where you have the Manage Server permission. Open one to set it up.')),
+    upd && h('div', { class: 'home-banner' }, alert('info', 'download',
+      'Update available: ', h('code', { class: 'mono' }, upd.current), ' → ', h('code', { class: 'mono' }, upd.latest),
+      upd.title ? ` — ${upd.title}. ` : '. ',
+      h('a', { href: '/bot#updates' }, 'Open Updates'))),
     list.length
       ? h('ul', { class: 'server-list' }, list.map((g) => h('li', { class: 'server-row' },
         guildIcon(g, 'server-icon'),

@@ -1,9 +1,10 @@
 // Leveling: members earn XP for chatting, level up, and can unlock reward roles.
 import { randomInt } from 'node:crypto';
-import { Events, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
+import { AttachmentBuilder, Events, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
+import { renderRankCard } from '../cards.js';
 import { sql } from '../db.js';
 import { getGuild } from '../settings.js';
-import { embed, ok, reply, theme } from '../theme.js';
+import { embed, ok, palette, reply, theme } from '../theme.js';
 import { fill, memberVars, UserError } from '../util.js';
 
 // XP needed to go from `level` to the next one.
@@ -101,6 +102,26 @@ const rank = {
     const xp = getXp(interaction.guildId, user.id);
     const info = levelInfo(xp);
     const { position } = sql('SELECT COUNT(*) + 1 AS position FROM levels WHERE guild_id = ? AND xp > ?').get(interaction.guildId, xp);
+    if (getGuild(interaction.guildId).leveling.rankCard) {
+      if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
+      try {
+        const member = interaction.options.getMember?.('user') ?? (user.id === interaction.user.id ? interaction.member : null);
+        const png = await renderRankCard({
+          username: member?.displayName ?? user.globalName ?? user.username,
+          rank: xp ? position : null,
+          level: info.level,
+          currentXp: info.current,
+          neededXp: info.needed,
+          totalXp: xp,
+          avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
+          colors: palette(interaction.guildId),
+        });
+        await reply(interaction, { files: [new AttachmentBuilder(png, { name: 'rank.png' })] });
+        return;
+      } catch (error) {
+        console.warn(`[leveling] Rank card render failed in ${interaction.guildId}: ${error.message}`);
+      }
+    }
     const t = theme(interaction.guildId);
     await reply(interaction, {
       embeds: [embed(t, {

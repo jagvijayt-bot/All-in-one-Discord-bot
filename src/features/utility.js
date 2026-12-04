@@ -32,8 +32,9 @@ const help = {
   async run(interaction) {
     const t = theme(interaction.guildId);
     const modules = getGuild(interaction.guildId).modules;
+    const isOwner = interaction.client.owners?.has(interaction.user.id);
     const fields = interaction.client.features
-      .filter((f) => f.commands?.length)
+      .filter((f) => f.commands?.length && (!f.ownerOnly || isOwner))
       .map((f) => ({
         name: `${t.e(f.slot)} ${f.name}${f.module && !modules[f.module] ? ' · off' : ''}`,
         value: f.commands.map((c) => `\`/${c.data.name}\``).join(' '),

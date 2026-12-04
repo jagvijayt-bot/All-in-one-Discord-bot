@@ -120,6 +120,10 @@ const TOKENS = {
   count: 'The member count',
   level: 'The new level',
   channel: 'The channel the message was sent in',
+  creator: 'The channel or streamer name',
+  title: 'The video or stream title',
+  url: 'The link to the video or stream',
+  game: 'The Twitch game or category',
 };
 
 export function text(ctx, path, label, hint, { max, multiline, rows = 3, placeholder, tokens, required, mono, type = 'text', pattern, compact } = {}) {
@@ -349,7 +353,7 @@ export function md(source, names = {}) {
 
 const TIME = `Today at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 
-function embedNode({ color, title, text, fields = [], thumbnail, footer, author }, names) {
+function embedNode({ color, title, text, fields = [], thumbnail, image, footer, author }, names) {
   return h('div', { class: 'dc-embed', style: { '--bar': color } },
     h('div', { class: 'dc-embed-main' },
       author && h('p', { class: 'dc-embed-author' }, author.icon && h('img', { src: author.icon, alt: '' }), author.name),
@@ -358,11 +362,12 @@ function embedNode({ color, title, text, fields = [], thumbnail, footer, author 
       fields.length > 0 && h('div', { class: 'dc-fields' }, fields.map((f) => h('div', { class: `dc-field${f.inline ? ' inline' : ''}` },
         h('p', { class: 'dc-field-name' }, f.name),
         h('div', { class: 'dc-field-value' }, md(f.value, names))))),
+      image && h('img', { class: 'dc-embed-img', src: image, alt: '' }),
       footer && h('p', { class: 'dc-embed-footer' }, footer)),
     thumbnail && h('img', { class: 'dc-thumb', src: thumbnail, alt: '' }));
 }
 
-export function message({ author, names, where, content, embeds = [], buttons = [], reactions = [], footnote }) {
+export function message({ author, names, where, content, embeds = [], attachments = [], buttons = [], reactions = [], footnote }) {
   return h('article', { class: 'dc-msg' },
     where && h('p', { class: 'dc-where' }, icon(where.icon ?? 'hash', 'icon icon-xs'), where.text),
     h('div', { class: 'dc-row' },
@@ -371,6 +376,7 @@ export function message({ author, names, where, content, embeds = [], buttons = 
         h('p', { class: 'dc-head' }, h('span', { class: 'dc-name' }, author.name), author.bot && h('span', { class: 'dc-tag' }, 'APP'), h('span', { class: 'dc-time' }, TIME)),
         content && h('div', { class: 'dc-content' }, md(content, names)),
         embeds.map((e) => embedNode(e, names)),
+        attachments.map((a) => h('img', { class: 'dc-attachment', src: a.url, alt: a.alt ?? '' })),
         buttons.length > 0 && h('div', { class: 'dc-actions' }, buttons.map((b) => h('span', { class: `dc-button dc-${b.style ?? 'secondary'}` }, b.emoji && emoji(b.emoji, 'dc-emoji'), b.label, b.link && icon('external-link', 'icon icon-xs')))),
         reactions.length > 0 && h('div', { class: 'dc-reactions' }, reactions.map((r) => h('span', { class: 'dc-reaction' }, emoji(r.emoji, 'dc-emoji'), h('span', null, String(r.count))))),
         footnote && h('p', { class: 'dc-footnote' }, footnote))));

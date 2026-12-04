@@ -37,12 +37,19 @@ import autoresponder from './features/autoresponder.js';
 import rolemenus from './features/rolemenus.js';
 import suggestions from './features/suggestions.js';
 import sticky from './features/sticky.js';
+import starboard from './features/starboard.js';
+import schedules from './features/schedules.js';
+import customcommands, { handleCustomInteraction, syncGuildCommands } from './features/customcommands.js';
+import minecraft from './features/minecraft.js';
+import alerts from './features/alerts.js';
 import fun from './features/fun.js';
 import emojis from './features/emoji.js';
+import owner from './features/owner.js';
 
 export const FEATURES = [
   utility, moderation, automod, logging, welcome, leveling, music, tickets, giveaways, tempvoice,
-  autoresponder, rolemenus, suggestions, sticky, fun, emojis,
+  autoresponder, rolemenus, suggestions, sticky, starboard, schedules, customcommands, minecraft,
+  alerts, fun, emojis, owner,
 ];
 
 // Collects commands and component handlers from every feature. Also used by scripts/check.js.
@@ -94,7 +101,12 @@ async function route(interaction, { commands, components }) {
     let run;
     if (interaction.isChatInputCommand()) {
       const entry = commands.get(interaction.commandName);
-      if (!entry) return;
+      if (!entry) {
+        if (!interaction.inGuild()) return;
+        feature = customcommands;
+        await handleCustomInteraction(interaction);
+        return;
+      }
       feature = entry.feature;
       run = () => entry.command.run(interaction);
     } else if (interaction.isMessageComponent() || interaction.isModalSubmit()) {
@@ -167,10 +179,11 @@ export async function startBot() {
       GatewayIntentBits.GuildModeration,
       GatewayIntentBits.GuildExpressions,
       GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildMessageReactions,
       GatewayIntentBits.MessageContent,
       GatewayIntentBits.GuildVoiceStates,
     ],
-    partials: [Partials.Message, Partials.Channel, Partials.GuildMember],
+    partials: [Partials.Message, Partials.Channel, Partials.GuildMember, Partials.Reaction],
     // Templates written by server admins may mention users and roles, never @everyone.
     allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
   });
@@ -192,5 +205,13 @@ export async function startBot() {
   await loadOwners(client);
   applyPresence(client);
   await deployCommands(client, registry.commands).catch((error) => console.error('[bot] Command registration failed:', error));
+  for (const guild of client.guilds.cache.values()) {
+    const cfg = getGuild(guild.id);
+    if (cfg.customcommands.commands.length > 0 || process.env.DEV_GUILD_ID === guild.id) {
+      await syncGuildCommands(guild, registry.commands).catch((error) =>
+        console.warn(`[customcommands] Sync failed in ${guild.id}: ${error.message}`),
+      );
+    }
+  }
   return client;
 }

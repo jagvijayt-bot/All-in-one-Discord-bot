@@ -18,6 +18,19 @@ let manager = null;
 const SEARCH = process.env.MUSIC_SEARCH || 'ytsearch';
 const leaveTimers = new Map();
 
+export function musicStatus() {
+  if (!manager) return { configured: false, connected: false, activePlayers: 0 };
+  let activePlayers = 0;
+  for (const player of manager.players?.values?.() ?? []) {
+    if (player.playing || player.queue?.current) activePlayers += 1;
+  }
+  return {
+    configured: true,
+    connected: Boolean(manager.useable),
+    activePlayers,
+  };
+}
+
 function lavalinkNode() {
   if (!process.env.LAVALINK_HOST) return null;
   return {

@@ -1,12 +1,13 @@
 // SQLite storage using Node's built-in driver, so the bot needs no database server.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
-const dataDir = resolve(process.env.DATA_DIR || 'data');
+export const dataDir = resolve(process.env.DATA_DIR || 'data');
 mkdirSync(dataDir, { recursive: true });
 
-export const db = new DatabaseSync(join(dataDir, 'melon.db'));
+export const dbPath = join(dataDir, 'melon.db');
+export const db = new DatabaseSync(dbPath);
 
 db.exec(`
   PRAGMA journal_mode = WAL;
@@ -94,6 +95,79 @@ db.exec(`
     guilds TEXT NOT NULL,
     expires_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    action TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    diff_json TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_audit_guild_time ON audit_log (guild_id, id DESC);
+
+  CREATE TABLE IF NOT EXISTS embed_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sent_embeds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    sent_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS starboard_posts (
+    guild_id TEXT NOT NULL,
+    source_message_id TEXT NOT NULL,
+    source_channel_id TEXT NOT NULL,
+    star_message_id TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, source_message_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS scheduled_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    embed_json TEXT,
+    schedule_type TEXT NOT NULL,
+    interval_minutes INTEGER NOT NULL DEFAULT 0,
+    run_at INTEGER,
+    time_of_day TEXT,
+    days_of_week TEXT,
+    timezone TEXT NOT NULL DEFAULT 'UTC',
+    next_run_at INTEGER,
+    last_run_at INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS minecraft_panels (
+    guild_id TEXT NOT NULL,
+    server_key TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, server_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS alert_state (
+    feed_key TEXT PRIMARY KEY,
+    last_seen_id TEXT,
+    live INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  );
 `);
 
 // Prepared statements are cached by their SQL text.
@@ -119,3 +193,36 @@ export const kv = {
     );
   },
 };
+
+// Creates a consistent, self-contained SQLite backup even while WAL mode is active.
+export function backupDatabase(destPath) {
+  mkdirSync(dirname(destPath), { recursive: true });
+  rmSync(destPath, { force: true });
+  try {
+    db.exec(`VACUUM INTO '${destPath.replaceAll("'", "''")}'`);
+  } catch {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    copyFileSync(dbPath, destPath);
+  }
+}
+
+export function dbSizeBytes() {
+  let total = 0;
+  for (const suffix of ['', '-wal', '-shm']) {
+    try {
+      total += statSync(`${dbPath}${suffix}`).size;
+    } catch {
+      // file may not exist
+    }
+  }
+  return total;
+}
+
+export function closeDatabase() {
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db.close();
+  } catch {
+    // already closed
+  }
+}

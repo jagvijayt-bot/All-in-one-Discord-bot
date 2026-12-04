@@ -9,18 +9,22 @@ Melon is an open-source Discord bot with moderation, automod, logging, welcome m
 - **Moderation:** ban (including temporary bans), kick, timeout, warn, purge, slowmode, lock and role commands. Every action gets a numbered case, and members can get a DM explaining why.
 - **Automod:** deletes invites, links (with an allow list), banned words, mass mentions, all caps and spam. It can warn or time out offenders and kick brand-new accounts.
 - **Logging:** deleted and edited messages, joins and leaves, role and nickname changes, bans and voice activity, sent to the channels you pick.
-- **Welcome:** welcome and goodbye messages with placeholders, a welcome DM, and roles for new members and bots.
-- **Leveling:** XP for chatting, `/rank`, `/leaderboard`, level-up messages and reward roles.
+- **Welcome:** welcome and goodbye messages with placeholders, optional PNG welcome banners in your server's theme colors, a welcome DM, and roles for new members and bots.
+- **Leveling:** XP for chatting, visual PNG `/rank` cards, `/leaderboard`, level-up messages and reward roles.
 - **Music:** play from YouTube, SoundCloud and more through Lavalink. Includes a queue, loop, shuffle, seek, effects, a DJ role, and buttons on the "Now playing" message.
 - **Tickets:** a button that opens private support channels, a support team role, and transcripts when tickets close.
 - **Giveaways:** members enter with a button. Fair random winners, with reroll.
 - **Temp voice:** joining a lobby creates a voice room the member can lock, limit, rename and hand over.
 - **Sticky messages:** `/sticky create` keeps a message at the bottom of a channel. The bot posts it again a few seconds after people chat.
+- **Starboard, scheduled announcements & custom slash commands:** highlight starred messages, schedule one-off or recurring announcements by timezone, and register per-server slash commands right from the dashboard.
+- **Embed builder, audit log & config templates:** build and preview rich embeds with link buttons, edit sent bot messages in place, review dashboard setting changes, and export/import server configs as JSON.
+- **Minecraft & social alerts:** live auto-updating Java/Bedrock Minecraft server status panels, `/mc` server and player lookups, keyless YouTube upload alerts, and optional Twitch live alerts.
+- **Auto-updater & owner health:** built-in supervisor with 1-click or scheduled GitHub updates (supports git clones, release archives, and instant GitHub push webhooks), automatic SQLite backups, boot-crash rollback, and a live health/error log viewer.
 - **Auto responses, role menus, suggestions, reminders, AFK, and small games.**
 - **Emoji pack:** the bot draws its own icon set in your colors and uploads it as custom emojis, either to the bot itself (works in every server) or to one server.
 - **Dashboard:** every setting, with a live preview of the exact messages the bot will send.
 
-There are 49 slash commands in total, listed under [Commands](#commands).
+There are 51 slash commands in total, listed under [Commands](#commands).
 
 ## What you need
 
@@ -204,8 +208,10 @@ The line "Built on Melon by melondev.shop" stays in `/botinfo` and the dashboard
 | Giveaways | `/giveaway start` `/giveaway end` `/giveaway reroll` `/giveaway list` |
 | Temp voice | `/voice lock` `/voice unlock` `/voice limit` `/voice rename` `/voice kick` `/voice claim` |
 | Community | `/suggest` `/sticky create` `/sticky remove` |
+| Minecraft | `/mc status` `/mc player` |
 | Fun | `/8ball` `/coinflip` `/roll` `/rps` `/choose` |
 | Emojis | `/emoji add` (copy an emoji from another server or an image) `/emoji pack` |
+| Bot owners | `/bot status` `/bot check` `/bot update` `/bot restart` |
 
 Moderation commands are only shown to members with the matching permission. A server can switch whole modules off in the dashboard.
 
@@ -225,12 +231,23 @@ Moderation commands are only shown to members with the matching permission. A se
 | `LAVALINK_PASSWORD` | No | Lavalink password. Default: `youshallnotpass`. |
 | `LAVALINK_SECURE` | No | Set `true` for a Lavalink server behind HTTPS. |
 | `MUSIC_SEARCH` | No | Where `/play` searches: `ytsearch` (YouTube, the default) or `scsearch` (SoundCloud). |
+| `UPDATE_MODE` | No | Auto-updater mode: `off`, `notify` (default), or `auto`. Also editable in Bot settings. |
+| `UPDATE_CHANNEL` | No | What to track: `main` (default, commits) or `releases` (GitHub Release tags). |
+| `UPDATE_REPO` | No | GitHub repo (`owner/repo`) to pull updates from. |
+| `UPDATE_BRANCH` | No | Branch tracked when `UPDATE_CHANNEL=main`. Default: `main`. |
+| `UPDATE_INTERVAL` | No | Polling interval in minutes (1–1440). Default: `15` on `main`, `360` on `releases`. |
+| `UPDATE_TOKEN` | No | Optional GitHub token for private forks or higher API rate limits. |
+| `UPDATE_WEBHOOK_SECRET` | No | Enables signed instant push updates at `POST <DASHBOARD_URL>/webhooks/github`. |
+| `TWITCH_CLIENT_ID` | For Twitch alerts | Twitch Developer application Client ID (YouTube alerts need no API keys). |
+| `TWITCH_CLIENT_SECRET` | For Twitch alerts | Twitch Developer application Client Secret. |
 
 ## Data and updates
 
-- **Data:** everything is stored in one SQLite file, `data/melon.db`. Back up the `data` folder to keep settings, cases, levels and giveaways.
-- **Updating:** run `git pull` and `npm install`, then restart.
-- **Self-check:** `npm run check` tests the commands and settings without a Discord connection.
+- **Data:** everything is stored in one SQLite file, `data/melon.db`. Back up the `data` folder to keep settings, cases, levels, schedules and giveaways.
+- **Built-in auto-updater:** `node index.js` runs under a lightweight supervisor, so updates and restarts work inside a single process (including Pterodactyl's Node.js egg). Open **Bot settings › Updates** (or run `/bot update`) to check and install updates in one click, or set `UPDATE_MODE=auto` for hands-free updates. Before every update, Melon snapshots `data/melon.db` and `config.js` into `data/backups/`, installs changed dependencies, and automatically rolls back if the new build crashes during startup.
+- **Instant push updates:** set `UPDATE_WEBHOOK_SECRET` in `.env` and add a GitHub repository webhook pointing to `<DASHBOARD_URL>/webhooks/github` (`application/json`, push events) to trigger updates seconds after you push.
+- **Manual update:** you can still run `git pull && npm install` and restart normally.
+- **Self-check:** `npm run check` runs the full test suite without needing a Discord token.
 
 ## Troubleshooting
 

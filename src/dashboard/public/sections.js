@@ -4,6 +4,9 @@ import {
   ago, alert, button, channelOptions, color, count, dcEmpty, discord, duration, emoji, fid, fill, group, h,
   icon, message, multi, number, pickEmoji, roleOptions, segmented, select, text, toggle, words,
 } from '/ui.js';
+import { auditPage, embedsPage, exportImportGroup } from '/pages/phase2.js';
+import { customCommandsPage, schedulesPage, starboardPage } from '/pages/phase4.js';
+import { alertsPage, minecraftPage } from '/pages/phase5.js';
 
 export const GROUPS = ['Server', 'Safety', 'Community', 'Tools'];
 
@@ -21,6 +24,11 @@ export const MODULE_INFO = {
   rolemenus: ['mouse-pointer-click', 'Messages with buttons that give and remove roles.'],
   suggestions: ['lightbulb', 'Members post ideas with /suggest and vote on them.'],
   stickies: ['pin', 'Keeps a message at the bottom of a channel. Set one with /sticky create.'],
+  starboard: ['star', 'Highlights popular messages when they reach a reaction threshold.'],
+  schedules: ['calendar-clock', 'Posts one-off or recurring announcements in any channel on a schedule.'],
+  customcommands: ['code', 'Server-specific slash commands configured right from the dashboard.'],
+  minecraft: ['gamepad-2', 'Live auto-updating Java and Bedrock server status embeds plus /mc lookup.'],
+  alerts: ['radio', 'Automatic YouTube upload and Twitch live notifications.'],
   fun: ['dices', '8ball, coinflip, roll, rock paper scissors and choose.'],
 };
 
@@ -248,6 +256,7 @@ const overview = {
           return h('li', null, h('a', { class: 'module-link', href: ctx.href(SECTION_KEYS.has(key) ? key : 'modules') },
             icon(MODULE_INFO[key][0]), h('span', null, m.label), h('span', { class: `state ${on ? 'state-on' : 'state-off'}` }, on ? 'On' : 'Off')));
         })))),
+      exportImportGroup(ctx),
       loader(ctx, 'Latest cases', null, async () => {
         const cases = await ctx.fetch('/cases');
         return h('div', null, casesTable(cases.slice(0, 8)), cases.length > 8 && h('p', { class: 'more-link' }, h('a', { href: ctx.href('moderation') }, `All ${cases.length} recent cases`)));
@@ -401,6 +410,10 @@ const welcome = {
         select(ctx, 'welcome.channel', 'Channel', null, channelOptions(ctx.data), { none: 'Off' }),
         text(ctx, 'welcome.message', 'Message', 'Placeholders are filled in for each member.', { multiline: true, max: 2000, tokens: MEMBER_TOKENS }),
         toggle(ctx, 'welcome.embed', 'Send as an embed', "Shows the member's avatar. Welcome and goodbye messages both use this."),
+        toggle(ctx, 'welcome.card', 'Attach a welcome image card', "Renders a PNG banner styled in this server's theme colors.", { refresh: true }),
+        w.card && segmented(ctx, 'welcome.cardStyle', 'Card style', null, [['accent', 'Accent'], ['minimal', 'Minimal'], ['pixel', 'Pixel']], { refresh: true }),
+        w.card && text(ctx, 'welcome.cardTitle', 'Card title', null, { max: 80, tokens: MEMBER_TOKENS }),
+        w.card && text(ctx, 'welcome.cardSubtitle', 'Card subtitle', null, { max: 120, tokens: MEMBER_TOKENS }),
         text(ctx, 'welcome.dm', 'Private message', 'Sent to new members in their DMs. Leave empty to send none.', { multiline: true, max: 2000, tokens: MEMBER_TOKENS, placeholder: 'Read #rules to get started!' }),
         h('div', { class: 'field field-stacked' }, h('div', { class: 'action-row' },
           button('Send a test', { icon: 'message-square', disabled: Boolean(blocked), onclick: test }),
@@ -415,8 +428,46 @@ const welcome = {
   },
   preview(ctx) {
     const w = ctx.get('welcome');
+    let welcomeNode;
+    if (!w.channel) {
+      welcomeNode = dcEmpty('hand', 'The welcome message is off. Pick a channel to turn it on.');
+    } else if (w.card) {
+      const qs = new URLSearchParams({
+        style: w.cardStyle,
+        title: w.cardTitle,
+        subtitle: w.cardSubtitle,
+        color: ctx.color('primary'),
+      });
+      const nextUrl = `/api/guilds/${ctx.data.guild.id}/cards/welcome.png?${qs}`;
+      if (!ctx.ui.welcomeCardUrl) ctx.ui.welcomeCardUrl = nextUrl;
+      else if (ctx.ui.welcomeCardPending !== nextUrl) {
+        ctx.ui.welcomeCardPending = nextUrl;
+        clearTimeout(ctx.ui.welcomeCardTimer);
+        ctx.ui.welcomeCardTimer = setTimeout(() => {
+          ctx.ui.welcomeCardUrl = nextUrl;
+          const img = document.querySelector('.stage .dc-card-welcome');
+          if (img) img.src = nextUrl;
+        }, 300);
+      }
+      const filled = fill(w.message, ctx.vars);
+      welcomeNode = w.embed
+        ? bot(ctx, {
+          where: where(ctx, w.channel),
+          content: w.message.includes('{user}') ? me(ctx) : null,
+          embeds: [{ color: ctx.color('primary'), text: filled, image: ctx.ui.welcomeCardUrl }],
+        })
+        : bot(ctx, {
+          where: where(ctx, w.channel),
+          content: filled,
+          attachments: [{ url: ctx.ui.welcomeCardUrl, alt: 'Welcome card preview' }],
+        });
+      const img = welcomeNode.querySelector('.dc-embed-img, .dc-attachment');
+      img?.classList.add('dc-card-welcome');
+    } else {
+      welcomeNode = bot(ctx, { where: where(ctx, w.channel), ...templateMessage(ctx, w.message, w.embed) });
+    }
     return [
-      w.channel ? bot(ctx, { where: where(ctx, w.channel), ...templateMessage(ctx, w.message, w.embed) }) : dcEmpty('hand', 'The welcome message is off. Pick a channel to turn it on.'),
+      welcomeNode,
       w.dm.trim() && bot(ctx, { where: { icon: 'message-square', text: 'Direct message to the new member' }, ...templateMessage(ctx, w.dm, w.embed) }),
       w.leaveChannel && bot(ctx, { where: where(ctx, w.leaveChannel), ...templateMessage(ctx, w.leaveMessage, w.embed) }),
     ];
@@ -431,6 +482,7 @@ const leveling = {
     const roles = roleOptions(ctx.data, { assignable: true });
     return [moduleOff(ctx, 'leveling'),
       group('Level-up message', null,
+        toggle(ctx, 'leveling.rankCard', 'Show visual PNG rank card for /rank', "Renders a custom rank card in this server's colors instead of a plain embed.", { refresh: true }),
         segmented(ctx, 'leveling.announce', 'Announce in', null, [['current', 'Same channel'], ['channel', 'One channel'], ['dm', 'DM'], ['off', 'Nowhere']], { refresh: true }),
         l.announce === 'channel' && select(ctx, 'leveling.channel', 'Channel', null, channelOptions(ctx.data)),
         l.announce !== 'off' && text(ctx, 'leveling.message', 'Message', null, { multiline: true, rows: 2, max: 1000, tokens: [...MEMBER_TOKENS, 'level'] })),
@@ -452,12 +504,24 @@ const leveling = {
   },
   preview(ctx) {
     const l = ctx.get('leveling');
-    if (l.announce === 'off') return dcEmpty('chevrons-up', 'Level-ups are not announced. Members can still check /rank.');
-    const at = { current: { text: 'In the channel where they chatted' }, dm: { icon: 'message-square', text: 'Direct message to the member' } }[l.announce] ?? where(ctx, l.channel, 'Pick a channel');
-    return [
-      member(ctx, { content: 'gg everyone, that was a close one' }),
-      bot(ctx, { where: at, embeds: [{ color: ctx.color('primary'), text: `${ctx.e('level')} ${fill(l.message, { ...ctx.vars, level: 5 })}` }] }),
-    ];
+    const items = [];
+    if (l.announce === 'off') {
+      items.push(dcEmpty('chevrons-up', 'Level-ups are not announced. Members can still check /rank.'));
+    } else {
+      const at = { current: { text: 'In the channel where they chatted' }, dm: { icon: 'message-square', text: 'Direct message to the member' } }[l.announce] ?? where(ctx, l.channel, 'Pick a channel');
+      items.push(
+        member(ctx, { content: 'gg everyone, that was a close one' }),
+        bot(ctx, { where: at, embeds: [{ color: ctx.color('primary'), text: `${ctx.e('level')} ${fill(l.message, { ...ctx.vars, level: 5 })}` }] }),
+      );
+    }
+    if (l.rankCard) {
+      const rankUrl = `/api/guilds/${ctx.data.guild.id}/cards/rank.png?color=${encodeURIComponent(ctx.color('primary'))}`;
+      items.push(bot(ctx, {
+        attachments: [{ url: rankUrl, alt: 'Rank card preview' }],
+        footnote: 'Reply to /rank',
+      }));
+    }
+    return items;
   },
   extra: (ctx) => leaderboard(ctx),
 };
@@ -635,7 +699,12 @@ const tempvoice = {
   },
 };
 
-export const SECTIONS = [overview, appearance, modules, moderation, automod, logging, welcome, leveling, rolemenus, suggestions, autoresponder, music, tickets, tempvoice];
+export const SECTIONS = [
+  overview, appearance, modules, auditPage,
+  moderation, automod, logging,
+  welcome, leveling, starboardPage, rolemenus, suggestions, autoresponder, customCommandsPage, alertsPage,
+  embedsPage, schedulesPage, minecraftPage, music, tickets, tempvoice,
+];
 export const SECTION_KEYS = new Set(SECTIONS.map((s) => s.key));
 
 // ---- Bot-wide settings (owners) -------------------------------------------------------------
@@ -669,10 +738,278 @@ function installGroup(ctx) {
         blocked && h('p', { class: 'field-hint' }, blocked))));
 }
 
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1_048_576) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1_048_576).toFixed(1)} MB`;
+}
+
+function waitForReconnect(ctx, label) {
+  ctx.toast(`${label} Waiting for Melon to come back online…`, 'info', 'loader-circle');
+  const started = Date.now();
+  const poll = async () => {
+    if (Date.now() - started > 90_000) {
+      ctx.toast('Still waiting for the bot to come back. Reload the page in a moment.', 'error');
+      return;
+    }
+    try {
+      const res = await fetch('/api/me', { headers: { Accept: 'application/json' } });
+      if (res.ok) {
+        location.reload();
+        return;
+      }
+    } catch {
+      // still restarting
+    }
+    setTimeout(poll, 2000);
+  };
+  setTimeout(poll, 3500);
+}
+
+function quietHourField(ctx) {
+  const path = 'updater.quietHourUtc';
+  const id = ctx.label(path, 'Auto-apply window (UTC)');
+  const value = ctx.get(path);
+  const control = h('select', {
+    class: 'select',
+    id,
+    'aria-describedby': `${id}-hint`,
+    onchange: (e) => ctx.set(path, Number.parseInt(e.target.value, 10)),
+  },
+  h('option', { value: '-1' }, 'Anytime'),
+  ...Array.from({ length: 24 }, (_, hr) => {
+    const label = `${String(hr).padStart(2, '0')}:00–${String(hr).padStart(2, '0')}:59 UTC`;
+    return h('option', { value: String(hr) }, label);
+  }));
+  control.value = String(value);
+  return h('div', { class: 'field' },
+    h('div', { class: 'field-text' },
+      h('label', { class: 'field-label', for: id }, 'Auto-apply window (UTC)'),
+      h('p', { class: 'field-hint', id: `${id}-hint` }, 'Limit scheduled auto-updates to one UTC hour. Manual updates and push webhooks run right away.')),
+    h('div', { class: 'field-control' }, control));
+}
+
+function updatesGroup(ctx) {
+  const upd = ctx.botData.updater;
+  const cfg = upd.config;
+  const check = upd.lastCheck;
+  const available = Boolean(check?.available && check?.latest);
+  const busy = Boolean(ctx.ui.updateBusy);
+
+  const runCheck = async () => {
+    ctx.ui.updateBusy = true;
+    ctx.refresh();
+    try {
+      const res = await ctx.post('/bot/update/check', {});
+      ctx.botData.updater = res.updater;
+      if (res.check.available && res.check.latest) {
+        ctx.toast(`Update ready: ${res.check.current.label} → ${res.check.latest.label}`, 'info');
+      } else {
+        ctx.toast(`Already up to date on ${res.check.current.label}.`, 'success');
+      }
+    } catch (error) {
+      ctx.toast(error.message, 'error');
+    } finally {
+      ctx.ui.updateBusy = false;
+      ctx.refresh();
+    }
+  };
+
+  const runApply = async (force = false) => {
+    if (ctx.dirty()) {
+      ctx.toast('Save or reset your pending settings changes before updating.', 'error');
+      return;
+    }
+    ctx.ui.updateBusy = true;
+    ctx.refresh();
+    try {
+      const res = await ctx.post('/bot/update/apply', { force });
+      ctx.botData.updater = res.updater;
+      if (res.result.status === 'restarting') {
+        waitForReconnect(ctx, `Updated ${res.result.from} → ${res.result.to}.`);
+      } else if (res.result.status === 'deferred') {
+        ctx.toast(res.result.reason, 'info');
+      } else if (res.result.status === 'up-to-date') {
+        ctx.toast('Already up to date.', 'success');
+      } else {
+        ctx.toast(`Updated ${res.result.from} → ${res.result.to} on disk. Restart the bot manually (supervisor is off).`, 'info');
+      }
+    } catch (error) {
+      ctx.toast(error.message, 'error');
+    } finally {
+      ctx.ui.updateBusy = false;
+      ctx.refresh();
+    }
+  };
+
+  const runRestart = async () => {
+    if (!confirm('Restart the bot now? Active connections will briefly disconnect.')) return;
+    ctx.ui.updateBusy = true;
+    ctx.refresh();
+    try {
+      await ctx.post('/bot/restart', {});
+      waitForReconnect(ctx, 'Restarting Melon.');
+    } catch (error) {
+      ctx.ui.updateBusy = false;
+      ctx.toast(error.message, 'error');
+      ctx.refresh();
+    }
+  };
+
+  const dismissRollback = async () => {
+    try {
+      const res = await ctx.post('/bot/update/dismiss-rollback', {});
+      ctx.botData.updater = res.updater;
+      ctx.refresh();
+    } catch (error) {
+      ctx.toast(error.message, 'error');
+    }
+  };
+
+  const copyWebhook = async () => {
+    try {
+      await navigator.clipboard.writeText(ctx.botData.webhookUrl);
+      ctx.toast('Copied webhook URL.', 'success');
+    } catch {
+      ctx.toast('Copy the URL from the box.', 'info');
+    }
+  };
+
+  const summary = h('div', { class: 'field field-stacked' },
+    upd.rollback && alert('warn', 'rotate-ccw',
+      h('p', null, h('strong', null, 'Automatic rollback: '), `Update ${upd.rollback.fromLabel} → ${upd.rollback.toLabel} failed on startup (${upd.rollback.reason}) and was reverted.`),
+      h('div', { class: 'action-row' }, button('Dismiss notice', { kind: 'ghost', small: true, onclick: dismissRollback }))),
+    upd.lastError && alert('error', 'triangle-alert', upd.lastError),
+    upd.deferredReason && alert('warn', 'clock',
+      h('p', null, upd.deferredReason),
+      h('div', { class: 'action-row' }, button('Update anyway', { kind: 'secondary', small: true, disabled: busy, onclick: () => runApply(true) }))),
+    h('div', { class: 'update-head' },
+      h('div', null,
+        h('p', { class: 'field-label' },
+          `v${upd.current.version} `,
+          h('span', { class: 'mono muted' }, upd.current.label),
+          ' ',
+          h('span', { class: `badge ${available ? 'badge-warning' : 'badge-success'}` }, available ? 'Update ready' : 'Up to date')),
+        h('p', { class: 'field-hint' },
+          `${upd.current.installType === 'git' ? 'Git checkout' : 'Archive install'} · Supervisor ${upd.supervised ? 'active' : 'off'}`,
+          check ? ` · Checked ${ago(check.checkedAt)}` : ' · Not checked yet',
+          upd.backups.length ? ` · ${plural(upd.backups.length, 'DB backup')}` : '')),
+      h('div', { class: 'action-row' },
+        available && button(`Update to ${check.latest.label}`, { kind: 'primary', icon: 'download', disabled: busy, onclick: () => runApply(false) }),
+        button(busy ? 'Working…' : 'Check now', { kind: 'secondary', icon: 'refresh-cw', disabled: busy, onclick: runCheck }),
+        button('Restart', { kind: 'ghost', icon: 'rotate-ccw', disabled: busy || !upd.supervised, title: upd.supervised ? 'Restart the bot process' : 'Start with node index.js to enable in-app restart', onclick: runRestart }))),
+    available && check.latest && h('div', { class: 'update-box' },
+      h('p', { class: 'update-title' },
+        h('strong', null, check.latest.title || check.latest.label),
+        check.latest.url && h('a', { href: check.latest.url, target: '_blank', rel: 'noopener', class: 'update-link' }, 'View on GitHub', icon('external-link', 'icon icon-xs'))),
+      check.commits?.length > 0 && h('ul', { class: 'update-commits' },
+        check.commits.slice(0, 6).map((c) => h('li', null, h('code', { class: 'mono' }, c.sha), ' ', c.message)))),
+    !available && check?.note && h('p', { class: 'field-hint' }, check.note));
+
+  const webhookRow = h('div', { class: 'field field-stacked' },
+    h('div', { class: 'field-text' },
+      h('span', { class: 'field-label' },
+        'Instant GitHub push webhook ',
+        h('span', { class: `badge ${cfg.webhookConfigured ? 'badge-success' : 'badge-muted'}` }, cfg.webhookConfigured ? 'Active' : 'Optional')),
+      h('p', { class: 'field-hint' },
+        cfg.webhookConfigured
+          ? 'Point a GitHub repository webhook (application/json, push events) here with your UPDATE_WEBHOOK_SECRET to update seconds after you push.'
+          : 'Set UPDATE_WEBHOOK_SECRET in .env and point a GitHub webhook here to update immediately on git push instead of waiting for polling.')),
+    h('div', { class: 'webhook-row' },
+      h('input', { class: 'input mono', type: 'text', value: ctx.botData.webhookUrl, readonly: true, 'aria-label': 'GitHub webhook URL' }),
+      button('Copy URL', { kind: 'secondary', icon: 'copy', onclick: copyWebhook })));
+
+  return group('Updates', 'Automatically back up melon.db, pull updates from GitHub, install changed packages, and restart with automatic rollback if startup fails.',
+    summary,
+    select(ctx, 'updater.mode', 'Update mode', 'Notify shows a banner and lets you click Update. Auto-apply installs updates automatically.', [
+      { value: 'off', label: 'Off' },
+      { value: 'notify', label: 'Notify only' },
+      { value: 'auto', label: 'Auto-apply' },
+    ], { none: `From .env (${cfg.defaults.mode})`, empty: '' }),
+    select(ctx, 'updater.channel', 'Update channel', 'Main tracks every commit pushed to main; Releases tracks published GitHub tags.', [
+      { value: 'main', label: 'Main branch (commits)' },
+      { value: 'releases', label: 'GitHub Releases (tags)' },
+    ], { none: `From .env (${cfg.defaults.channel})`, empty: '' }),
+    text(ctx, 'updater.repo', 'GitHub repository', 'Leave empty to use the default Melon repository, or point to your own fork.', { max: 120, mono: true, pattern: '[\\w.-]+/[\\w.-]+', placeholder: cfg.defaults.repo }),
+    count(ctx, 'updater.intervalMinutes', 'Check interval', `0 uses the default (${cfg.defaults.intervalMinutes} min).`, { min: 0, max: 1440, unit: 'min' }),
+    quietHourField(ctx),
+    toggle(ctx, 'updater.deferDuringMusic', 'Wait for active music to finish', 'Delays auto-restarts while a server has an active music queue.'),
+    toggle(ctx, 'updater.dmOwners', 'DM bot owners when an update is ready', 'Sends one DM per new version to every bot owner.'),
+    webhookRow);
+}
+
+function healthGroup(ctx) {
+  const health = ctx.botData.health;
+  const allLogs = ctx.botData.logs ?? [];
+  const filter = (ctx.ui.logFilter ??= 'all');
+  const shown = filter === 'all' ? allLogs : allLogs.filter((entry) => entry.level === filter);
+  const lavalink = !health.lavalink.configured
+    ? 'Off'
+    : health.lavalink.connected
+      ? `Online (${health.lavalink.activePlayers} playing)`
+      : 'Offline';
+
+  const refreshHealth = async () => {
+    try {
+      const res = await ctx.fetch('/bot/health');
+      ctx.botData.health = res.health;
+      ctx.botData.logs = res.logs;
+      ctx.botData.updater = res.updater;
+      ctx.refresh();
+    } catch (error) {
+      ctx.toast(error.message, 'error');
+    }
+  };
+
+  const clearAll = async () => {
+    try {
+      const res = await ctx.post('/bot/logs/clear', {});
+      ctx.botData.logs = res.logs;
+      ctx.botData.health = res.health;
+      ctx.refresh();
+    } catch (error) {
+      ctx.toast(error.message, 'error');
+    }
+  };
+
+  return group('Health & logs', 'Live process metrics and recent warnings or errors captured since startup.',
+    h('div', { class: 'field field-stacked' },
+      h('dl', { class: 'facts facts-compact' },
+        fact('Memory (RSS)', formatBytes(health.memory.rss)),
+        fact('Database', formatBytes(health.dbBytes)),
+        fact('Lavalink', lavalink),
+        fact('Runtime', `${health.node} · ${health.supervised ? 'Supervised' : 'Direct'}`))),
+    h('div', { class: 'field field-stacked' },
+      h('div', { class: 'log-bar' },
+        h('div', { class: 'action-row' },
+          button(`All (${allLogs.length})`, { kind: filter === 'all' ? 'secondary' : 'ghost', small: true, onclick: () => { ctx.ui.logFilter = 'all'; ctx.refresh(); } }),
+          button(`Errors (${health.counts.errors})`, { kind: filter === 'error' ? 'secondary' : 'ghost', small: true, onclick: () => { ctx.ui.logFilter = 'error'; ctx.refresh(); } }),
+          button(`Warnings (${health.counts.warns})`, { kind: filter === 'warn' ? 'secondary' : 'ghost', small: true, onclick: () => { ctx.ui.logFilter = 'warn'; ctx.refresh(); } })),
+        h('div', { class: 'action-row' },
+          button('Refresh', { kind: 'ghost', small: true, icon: 'refresh-cw', onclick: refreshHealth }),
+          button('Clear', { kind: 'ghost', small: true, icon: 'trash-2', disabled: !allLogs.length, onclick: clearAll }))),
+      shown.length
+        ? h('ul', { class: 'log-list' }, shown.slice(0, 60).map((entry) => h('li', { class: 'log-row' },
+          h('span', { class: `badge ${entry.level === 'error' ? 'badge-error' : 'badge-warning'}` }, entry.level === 'error' ? 'ERR' : 'WRN'),
+          h('span', { class: 'log-source mono' }, `[${entry.source}]`),
+          h('span', { class: 'log-msg mono' }, entry.message),
+          h('span', { class: 'log-time muted nowrap' }, ago(entry.ts)))))
+        : h('p', { class: 'empty' }, filter === 'all' ? 'No warnings or errors recorded since startup.' : `No ${filter} entries recorded.`)));
+}
+
 export const BOT_PAGE = {
   key: 'bot', label: 'Bot settings', icon: 'bot',
-  intro: 'Branding, status, colors and emojis for the whole bot. Servers can still pick their own colors and emojis on their Appearance page.',
-  anchors: [['branding', 'Branding'], ['status', 'Status'], ['colors', 'Colors'], ['emojis', 'Emojis'], ['pack', 'Emoji pack']],
+  intro: 'Branding, status, colors, emojis, auto-updates and health for the whole bot. Servers can still pick their own colors and emojis on their Appearance page.',
+  anchors: [
+    ['branding', 'Branding'],
+    ['status', 'Status'],
+    ['colors', 'Colors'],
+    ['emojis', 'Emojis'],
+    ['pack', 'Emoji pack'],
+    ['updates', 'Updates'],
+    ['health', 'Health & logs'],
+  ],
   form(ctx) {
     const cfg = ctx.botData.config;
     const stats = ctx.botData.stats;
@@ -703,6 +1040,8 @@ export const BOT_PAGE = {
         intro: 'The default for every server. Pick an app emoji or paste any emoji.',
       })),
       withId('pack', installGroup(ctx)),
+      withId('updates', updatesGroup(ctx)),
+      withId('health', healthGroup(ctx)),
     ];
   },
   preview(ctx) {
