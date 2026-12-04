@@ -26,7 +26,12 @@ Melon is an open-source Discord bot with moderation, automod, logging, welcome m
 - **Auto threads:** every message in the channels you pick gets its own thread, for showcase, feedback or help channels.
 - **Event announcements:** posts when a Discord event is created, a reminder before it starts, and when it starts, with an optional role ping.
 - **Counting channel:** members count up one number at a time in a chosen channel. Non-number messages are deleted, the same person cannot count twice in a row, correct and wrong numbers get ✅/❌ reactions, high scores are tracked across restarts, and edits or deletions of the current last number are announced.
-- **Button games:** `/game tictactoe` and `/game connect4` challenge another member, who has 2 minutes to accept. The game is played on the message with buttons, only the player whose turn it is can move, and each turn has a 2-minute limit before the player who ran out of time loses.
+- **Button games:** everything is played on the message with buttons.
+  - Against another member: `/game tictactoe`, `/game connect4`, `/game battleship` (each player sets up a fleet in a private view) and `/game memory` with an opponent. The other member has 2 minutes to accept, and each turn has a 2-minute limit.
+  - On your own: `/game minesweeper`, `/game 2048`, `/game blackjack` against the bot as dealer, `/game highlow` and `/game memory`. Best scores and streaks are saved.
+  - `/game hangman`: everyone in the channel guesses letters together.
+  - `/game wordle`: one daily word per server. Your board is private, so nobody gets spoilers, and you can share your result squares. Streaks and a leaderboard are kept.
+  - **Word scramble:** pick a channel on the dashboard and the bot posts scrambled words there now and then. The first member to type the word wins XP. Rounds only start when the channel has been active. `/game scramble` starts a round just for fun, with no XP.
 - **Server stats channels:** locked voice channels in a "Server stats" category showing members, humans, bots, boosts, channels and roles with customizable `{count}` templates. Updated every 10 minutes only when a count changes, and created or removed from the dashboard.
 - **Workflows:** build "when this happens, if these conditions hold, do these actions" rules on the dashboard: a message, a join, a reaction or a schedule; conditions for roles, channels, message text and account age; actions that post, reply, DM or add and remove roles. Conditions and actions drag to reorder, bots and webhooks are ignored, and each member runs a workflow at most once every 5 seconds. Roles still go through the same safety checks as role menus.
 - **Import from MEE6:** copy a public MEE6 level leaderboard into Melon's leveling. Each player is mapped by level, so levels and progress stay the same in both bots, and existing higher XP is never lowered.
@@ -293,7 +298,7 @@ The line "Built on Melon by melondev.shop" stays in `/botinfo` and the dashboard
 | Community | `/suggest` `/sticky create` `/sticky remove` `/invites stats` `/invites leaderboard` `/invites reset` |
 | Minecraft | `/mc status` `/mc player` |
 | Fun | `/8ball` `/coinflip` `/roll` `/rps` `/choose` |
-| Games | `/game tictactoe` `/game connect4` |
+| Games | `/game wordle` `/game hangman` `/game scramble` `/game minesweeper` `/game 2048` `/game memory` `/game battleship` `/game blackjack` `/game highlow` `/game tictactoe` `/game connect4` |
 | Emojis | `/emoji add` (copy an emoji from another server or an image) `/emoji pack` |
 | Bot owners | `/bot status` `/bot check` `/bot update` `/bot restart` |
 
@@ -353,3 +358,5 @@ Moderation commands are only shown to members with the matching permission. A se
 ## License
 
 [GPL-3.0](LICENSE). Made by melondev.shop.
+
+The word games use words from the ENABLE word list, which is in the public domain.

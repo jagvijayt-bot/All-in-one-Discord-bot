@@ -75,6 +75,16 @@ async function grantLevel(guild, member, level, channel = null) {
   await announce(guild, member, level, channel);
 }
 
+// Gives XP from anywhere (voice, games) and runs the level-up path when the level changes.
+export async function addXp(guild, member, amount, channel = null) {
+  const before = getXp(guild.id, member.id);
+  const after = before + amount;
+  setXp(guild.id, member.id, after);
+  const level = levelInfo(after).level;
+  if (level > levelInfo(before).level) await grantLevel(guild, member, level, channel);
+  return after;
+}
+
 const cooldowns = new Map(); // "guild:user" -> last XP time
 
 async function onMessage(message) {
@@ -129,12 +139,7 @@ export async function voiceXpTick(client) {
       for (const state of voiceEarners([...guild.voiceStates.cache.values()], l, guild.afkChannelId)) {
         const { member } = state;
         addVoiceMinute(guild.id, member.id);
-        const before = getXp(guild.id, member.id);
-        const after = before + l.voiceXpAmount;
-        setXp(guild.id, member.id, after);
-        if (levelInfo(after).level > levelInfo(before).level) {
-          await grantLevel(guild, member, levelInfo(after).level, guild.channels.cache.get(state.channelId));
-        }
+        await addXp(guild, member, l.voiceXpAmount, guild.channels.cache.get(state.channelId));
       }
     }
   } finally {

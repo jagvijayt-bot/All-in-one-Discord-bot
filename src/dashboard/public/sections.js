@@ -10,6 +10,7 @@ import { alertsPage, minecraftPage } from '/pages/phase5.js';
 import { ticketsPage } from '/pages/tickets-v2.js';
 import { autothreadsPage, eventsPage } from '/pages/community.js';
 import { countingPage, statsPage } from '/pages/counting.js';
+import { gamesPage } from '/pages/games.js';
 import { invitesPage } from '/pages/invites.js';
 import { permissionsPage } from '/pages/permissions.js';
 import { setupWizard } from '/pages/wizard.js';
@@ -46,7 +47,7 @@ export const MODULE_INFO = {
   minecraft: ['gamepad-2', 'Live auto-updating Java and Bedrock server status embeds plus /mc lookup.'],
   alerts: ['radio', 'Automatic YouTube upload and Twitch live notifications.'],
   fun: ['dices', '8ball, coinflip, roll, rock paper scissors and choose.'],
-  games: ['gamepad-2', 'Members challenge each other to tic-tac-toe or Connect four and play on the message.'],
+  games: ['gamepad-2', 'Button games, a daily Wordle and word scramble rounds.'],
 };
 
 const TONES = [
@@ -729,7 +730,7 @@ const tempvoice = {
 export const SECTIONS = [
   overview, insightsPage, appearance, modules, auditPage, staffPage,
   moderation, automod, logging,
-  welcome, invitesPage, leveling, starboardPage, rolemenus, suggestions, autoresponder, autothreadsPage, eventsPage, countingPage, customCommandsPage, alertsPage,
+  welcome, invitesPage, leveling, starboardPage, rolemenus, suggestions, autoresponder, autothreadsPage, eventsPage, countingPage, gamesPage, customCommandsPage, alertsPage,
   embedsPage, schedulesPage, minecraftPage, music, ticketsPage, tempvoice, statsPage,
   permissionsPage, workflowsPage, importPage,
 ];

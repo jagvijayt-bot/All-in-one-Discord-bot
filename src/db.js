@@ -238,6 +238,34 @@ db.exec(`
     last_message_id TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS game_records (
+    guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    game TEXT NOT NULL,
+    best INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, user_id, game)
+  );
+
+  CREATE TABLE IF NOT EXISTS wordle_plays (
+    guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    guesses TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    solved INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id, day)
+  );
+  CREATE TABLE IF NOT EXISTS wordle_stats (
+    guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    played INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    streak INTEGER NOT NULL DEFAULT 0,
+    best_streak INTEGER NOT NULL DEFAULT 0,
+    last_win_day TEXT,
+    PRIMARY KEY (guild_id, user_id)
+  );
+
   CREATE TABLE IF NOT EXISTS analytics_daily (
     guild_id TEXT NOT NULL,
     day TEXT NOT NULL,

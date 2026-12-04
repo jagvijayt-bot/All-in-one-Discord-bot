@@ -2,7 +2,7 @@
 // Loads every feature, builds every slash command and tests the logic that is easy to get wrong.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1123,7 +1123,8 @@ await test('updater: local excluded files are kept', async () => {
 });
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url));
-for (const file of ['test-phase1.js', 'test-phase2.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js', 'test-tickets-v2.js', 'test-tickets-v2-ui.js']) {
+const gameTests = readdirSync(scriptsDir).filter((f) => /^test-game-.+\.js$/.test(f)).sort();
+for (const file of ['test-phase1.js', 'test-phase2.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js', 'test-tickets-v2.js', 'test-tickets-v2-ui.js', ...gameTests]) {
   const res = spawnSync(process.execPath, [join(scriptsDir, file)], { encoding: 'utf8' });
   if (res.status !== 0) {
     console.error(`FAIL ${file}\n${res.stderr || res.stdout}`);

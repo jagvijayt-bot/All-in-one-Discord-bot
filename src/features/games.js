@@ -2,6 +2,19 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { embed, note, reply, theme } from '../theme.js';
 import { UserError } from '../util.js';
+import hangman from '../games/hangman.js';
+import wordle from '../games/wordle.js';
+import minesweeper from '../games/minesweeper.js';
+import g2048 from '../games/2048.js';
+import memory from '../games/memory.js';
+import battleship from '../games/battleship.js';
+import blackjack from '../games/blackjack.js';
+import highlow from '../games/highlow.js';
+import scramble from '../games/scramble.js';
+
+// Games in src/games each export { key, description, options?(subcommand), start(interaction),
+// components: { prefix: handler }, register?(client) }. Their key is the /game subcommand.
+const MORE = [wordle, hangman, scramble, minesweeper, g2048, memory, battleship, blackjack, highlow];
 
 // How long the opponent has to accept, and each player has for a move.
 const MOVE_MS = 120_000;
@@ -279,20 +292,26 @@ async function onGame(interaction, [action, id, extra]) {
 const game = {
   data: new SlashCommandBuilder()
     .setName('game')
-    .setDescription('Play a game against another member')
+    .setDescription('Play a game')
     .addSubcommand((s) => s.setName('tictactoe').setDescription('Play tic-tac-toe')
       .addUserOption((o) => o.setName('opponent').setDescription('Who you want to play').setRequired(true)))
     .addSubcommand((s) => s.setName('connect4').setDescription('Play Connect four')
       .addUserOption((o) => o.setName('opponent').setDescription('Who you want to play').setRequired(true))),
   async run(interaction) {
-    await start(interaction, interaction.options.getSubcommand());
+    const sub = interaction.options.getSubcommand();
+    const more = MORE.find((g) => g.key === sub);
+    await (more ? more.start(interaction) : start(interaction, sub));
   },
 };
+for (const g of MORE) game.data.addSubcommand((s) => (g.options ?? ((x) => x))(s.setName(g.key).setDescription(g.description)));
 
 export default {
   name: 'Games',
   slot: 'dice',
   module: 'games',
   commands: [game],
-  components: { game: onGame },
+  components: Object.assign({ game: onGame }, ...MORE.map((g) => g.components)),
+  register(client) {
+    for (const g of MORE) g.register?.(client);
+  },
 };

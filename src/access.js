@@ -42,6 +42,7 @@ export const SETTING_SECTION_PAGE = {
   minecraft: 'minecraft',
   alerts: 'alerts',
   counting: 'counting',
+  games: 'games',
   stats: 'stats',
 };
 

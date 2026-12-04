@@ -172,7 +172,7 @@ export const STAFF_PAGE_KEYS = [
   'moderation', 'automod', 'logging',
   'welcome', 'invites', 'leveling', 'starboard', 'rolemenus', 'suggestions', 'autoresponder',
   'autothreads', 'events', 'counting', 'customcommands', 'alerts',
-  'embeds', 'schedules', 'minecraft', 'music', 'tickets', 'tempvoice', 'stats',
+  'embeds', 'schedules', 'minecraft', 'music', 'tickets', 'tempvoice', 'stats', 'games',
 ];
 
 export const guildSchema = {
@@ -428,6 +428,12 @@ export const guildSchema = {
   counting: {
     channel: S.id(),
     resetOnWrong: S.bool(true),
+  },
+  games: {
+    // Word scramble rounds posted by the bot. No channel = off.
+    scrambleChannel: S.id(),
+    scrambleEvery: S.int(30, 5, 1440), // minutes between rounds
+    scrambleXp: S.int(50, 0, 1000),
   },
   stats: {
     categoryName: S.str('Server stats', 100, 1),
