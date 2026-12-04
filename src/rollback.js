@@ -18,20 +18,28 @@ import { fileURLToPath } from 'node:url';
 export const RESTART_CODE = 75;
 export const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-// Top-level entries untouched when swapping release files or rolling back.
+// Plain top-level names listed in a git exclude file (local files kept out of the repository).
+// Comments, globs, negations and nested paths are skipped. A missing file gives no names.
+export function excludedNames(file) {
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  return text.split(/\r?\n/)
+    .map((line) => line.trim().replace(/^\/+|\/+$/g, ''))
+    .filter((name) => name && !name.startsWith('#') && !/[*?[\]!/\\]/.test(name));
+}
+
+// Top-level entries untouched when swapping release files or rolling back: config, data,
+// dependencies, and anything the owner lists in .git/info/exclude.
 export const PRESERVE_ENTRIES = new Set([
   '.env',
   '.git',
-  '.claude',
-  '.impeccable',
   'data',
   'node_modules',
-  'CLAUDE.md',
-  'PRODUCT.md',
-  'DESIGN.md',
-  'PROGRESS.md',
-  'FEATURES.md',
-  'commit.sh',
+  ...excludedNames(join(ROOT, '.git', 'info', 'exclude')),
 ]);
 
 export const pendingFilePath = (dataDir) => join(resolve(dataDir), 'updater-pending.json');

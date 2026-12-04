@@ -2,7 +2,7 @@
 // Loads every feature, builds every slash command and tests the logic that is easy to get wrong.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -201,6 +201,17 @@ await test('sticky: create, repost only when buried, replace, remove', async () 
 });
 
 rmSync(dataDir, { recursive: true, force: true });
+
+await test('updater: local excluded files are kept', async () => {
+  const { excludedNames, PRESERVE_ENTRIES } = await import('../src/rollback.js');
+  const dir = mkdtempSync(join(tmpdir(), 'melon-exclude-'));
+  const file = join(dir, 'exclude');
+  writeFileSync(file, '# comment\n\nnotes.md\n/private-dir/\n*.log\n!keep.md\nsub/file.txt\n  spaced.txt  \r\n');
+  assert.deepEqual(excludedNames(file), ['notes.md', 'private-dir', 'spaced.txt']);
+  assert.deepEqual(excludedNames(join(dir, 'missing')), []);
+  for (const name of ['.env', '.git', 'data', 'node_modules']) assert.ok(PRESERVE_ENTRIES.has(name), name);
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url));
 for (const file of ['test-phase1.js', 'test-phase2.js', 'test-phase3.js', 'test-phase4.js', 'test-phase5.js', 'test-tickets-v2.js', 'test-tickets-v2-ui.js']) {
